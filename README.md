@@ -26,6 +26,7 @@ Le bouton **Raccourcis** liste les touches. Elles sont au même endroit en AZERT
 | `dj-ui` | Interface (egui). |
 
 Conception, flux de données, plan de test et limites : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Prochaines étapes : [docs/PLAN.md](docs/PLAN.md).
 
 ## Contrôleur MIDI
 
