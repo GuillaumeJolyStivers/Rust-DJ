@@ -1,0 +1,17 @@
+[package]
+name = "dj-midi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Contrôleurs MIDI : mapping TOML, jogwheels, retour LED."
+
+[dependencies]
+dj-core.workspace = true
+midir.workspace = true
+serde.workspace = true
+toml.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

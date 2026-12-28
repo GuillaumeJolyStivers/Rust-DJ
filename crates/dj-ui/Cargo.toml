@@ -1,0 +1,21 @@
+[package]
+name = "dj-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Interface graphique du logiciel de DJ."
+
+[[bin]]
+name = "rust-dj"
+path = "src/main.rs"
+
+[dependencies]
+dj-core.workspace = true
+dj-audio.workspace = true
+dj-midi.workspace = true
+eframe.workspace = true
+rfd.workspace = true
+
+[lints]
+workspace = true

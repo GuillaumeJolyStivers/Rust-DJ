@@ -1,0 +1,13 @@
+[package]
+name = "dj-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Moteur de mixage temps réel, DSP et analyse. Aucune E/S."
+
+[dependencies]
+rtrb.workspace = true
+
+[lints]
+workspace = true

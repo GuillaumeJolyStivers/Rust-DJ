@@ -1,0 +1,438 @@
+# Mapping générique : sert de repli pour tout contrôleur sans mapping dédié, et de modèle.
+# Pour l'adapter : copier ce fichier dans <données>/mappings/, renseigner `ports`, changer les numéros.
+#
+# kind      "note" (boutons) ou "cc" (potards, faders, jogs)
+# channel   1 à 16 ; ici, 1 = deck A, 2 = deck B, 3 = global
+# encoding  "absolute" (défaut), "twos-complement" ou "offset64"
+# lsb       second CC, pour les commandes 14 bits
+name = "Générique"
+ports = []
+soft_takeover = true
+
+# ---- Deck A ----
+
+[[control]]
+kind = "note"
+channel = 1
+number = 1
+action = "play"
+deck = "A"
+
+[[control]]
+kind = "note"
+channel = 1
+number = 2
+action = "cue"
+deck = "A"
+
+[[control]]
+kind = "note"
+channel = 1
+number = 3
+action = "sync"
+deck = "A"
+
+[[control]]
+kind = "note"
+channel = 1
+number = 4
+action = "pfl"
+deck = "A"
+
+[[control]]
+kind = "note"
+channel = 1
+number = 5
+action = "loop-in"
+deck = "A"
+
+[[control]]
+kind = "note"
+channel = 1
+number = 6
+action = "loop-out"
+deck = "A"
+
+[[control]]
+kind = "note"
+channel = 1
+number = 7
+action = "loop-toggle"
+deck = "A"
+
+[[control]]
+kind = "note"
+channel = 1
+number = 8
+action = "jog-touch"
+deck = "A"
+
+[[control]]
+kind = "note"
+channel = 1
+number = 16
+action = "hot-cue"
+deck = "A"
+arg = 1
+
+[[control]]
+kind = "note"
+channel = 1
+number = 17
+action = "hot-cue"
+deck = "A"
+arg = 2
+
+[[control]]
+kind = "note"
+channel = 1
+number = 18
+action = "hot-cue"
+deck = "A"
+arg = 3
+
+[[control]]
+kind = "note"
+channel = 1
+number = 19
+action = "hot-cue"
+deck = "A"
+arg = 4
+
+[[control]]
+kind = "cc"
+channel = 1
+number = 1
+action = "volume"
+deck = "A"
+
+[[control]]
+kind = "cc"
+channel = 1
+number = 2
+action = "eq-low"
+deck = "A"
+
+[[control]]
+kind = "cc"
+channel = 1
+number = 3
+action = "eq-mid"
+deck = "A"
+
+[[control]]
+kind = "cc"
+channel = 1
+number = 4
+action = "eq-high"
+deck = "A"
+
+[[control]]
+kind = "cc"
+channel = 1
+number = 5
+action = "filter"
+deck = "A"
+
+[[control]]
+kind = "cc"
+channel = 1
+number = 6
+action = "tempo"
+deck = "A"
+
+[[control]]
+kind = "cc"
+channel = 1
+number = 7
+action = "trim"
+deck = "A"
+
+[[control]]
+kind = "cc"
+channel = 1
+number = 16
+action = "jog"
+deck = "A"
+encoding = "twos-complement"
+ticks_per_turn = 128
+
+[[led]]
+state = "playing"
+deck = "A"
+kind = "note"
+channel = 1
+number = 1
+
+[[led]]
+state = "pfl"
+deck = "A"
+kind = "note"
+channel = 1
+number = 4
+
+[[led]]
+state = "loop"
+deck = "A"
+kind = "note"
+channel = 1
+number = 7
+
+[[led]]
+state = "hot-cue"
+deck = "A"
+arg = 1
+kind = "note"
+channel = 1
+number = 16
+
+[[led]]
+state = "hot-cue"
+deck = "A"
+arg = 2
+kind = "note"
+channel = 1
+number = 17
+
+[[led]]
+state = "hot-cue"
+deck = "A"
+arg = 3
+kind = "note"
+channel = 1
+number = 18
+
+[[led]]
+state = "hot-cue"
+deck = "A"
+arg = 4
+kind = "note"
+channel = 1
+number = 19
+
+# ---- Deck B ----
+
+[[control]]
+kind = "note"
+channel = 2
+number = 1
+action = "play"
+deck = "B"
+
+[[control]]
+kind = "note"
+channel = 2
+number = 2
+action = "cue"
+deck = "B"
+
+[[control]]
+kind = "note"
+channel = 2
+number = 3
+action = "sync"
+deck = "B"
+
+[[control]]
+kind = "note"
+channel = 2
+number = 4
+action = "pfl"
+deck = "B"
+
+[[control]]
+kind = "note"
+channel = 2
+number = 5
+action = "loop-in"
+deck = "B"
+
+[[control]]
+kind = "note"
+channel = 2
+number = 6
+action = "loop-out"
+deck = "B"
+
+[[control]]
+kind = "note"
+channel = 2
+number = 7
+action = "loop-toggle"
+deck = "B"
+
+[[control]]
+kind = "note"
+channel = 2
+number = 8
+action = "jog-touch"
+deck = "B"
+
+[[control]]
+kind = "note"
+channel = 2
+number = 16
+action = "hot-cue"
+deck = "B"
+arg = 1
+
+[[control]]
+kind = "note"
+channel = 2
+number = 17
+action = "hot-cue"
+deck = "B"
+arg = 2
+
+[[control]]
+kind = "note"
+channel = 2
+number = 18
+action = "hot-cue"
+deck = "B"
+arg = 3
+
+[[control]]
+kind = "note"
+channel = 2
+number = 19
+action = "hot-cue"
+deck = "B"
+arg = 4
+
+[[control]]
+kind = "cc"
+channel = 2
+number = 1
+action = "volume"
+deck = "B"
+
+[[control]]
+kind = "cc"
+channel = 2
+number = 2
+action = "eq-low"
+deck = "B"
+
+[[control]]
+kind = "cc"
+channel = 2
+number = 3
+action = "eq-mid"
+deck = "B"
+
+[[control]]
+kind = "cc"
+channel = 2
+number = 4
+action = "eq-high"
+deck = "B"
+
+[[control]]
+kind = "cc"
+channel = 2
+number = 5
+action = "filter"
+deck = "B"
+
+[[control]]
+kind = "cc"
+channel = 2
+number = 6
+action = "tempo"
+deck = "B"
+
+[[control]]
+kind = "cc"
+channel = 2
+number = 7
+action = "trim"
+deck = "B"
+
+[[control]]
+kind = "cc"
+channel = 2
+number = 16
+action = "jog"
+deck = "B"
+encoding = "twos-complement"
+ticks_per_turn = 128
+
+[[led]]
+state = "playing"
+deck = "B"
+kind = "note"
+channel = 2
+number = 1
+
+[[led]]
+state = "pfl"
+deck = "B"
+kind = "note"
+channel = 2
+number = 4
+
+[[led]]
+state = "loop"
+deck = "B"
+kind = "note"
+channel = 2
+number = 7
+
+[[led]]
+state = "hot-cue"
+deck = "B"
+arg = 1
+kind = "note"
+channel = 2
+number = 16
+
+[[led]]
+state = "hot-cue"
+deck = "B"
+arg = 2
+kind = "note"
+channel = 2
+number = 17
+
+[[led]]
+state = "hot-cue"
+deck = "B"
+arg = 3
+kind = "note"
+channel = 2
+number = 18
+
+[[led]]
+state = "hot-cue"
+deck = "B"
+arg = 4
+kind = "note"
+channel = 2
+number = 19
+
+# ---- Global ----
+
+[[control]]
+kind = "cc"
+channel = 3
+number = 1
+action = "crossfader"
+
+[[control]]
+kind = "cc"
+channel = 3
+number = 2
+action = "master-gain"
+
+[[control]]
+kind = "cc"
+channel = 3
+number = 3
+action = "headphone-gain"
+
+[[control]]
+kind = "cc"
+channel = 3
+number = 4
+action = "headphone-mix"

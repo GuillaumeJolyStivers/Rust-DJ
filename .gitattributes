@@ -1,0 +1,5 @@
+# Fins de ligne identiques sur tous les systèmes.
+* text=auto eol=lf
+*.mp3 binary
+*.flac binary
+*.png binary
