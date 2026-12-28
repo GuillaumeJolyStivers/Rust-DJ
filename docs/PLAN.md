@@ -27,8 +27,7 @@ sur du vrai matériel. Les étapes 1 et 2 sont indépendantes et peuvent s'inver
 - [x] Clippy et tests sous macOS sur GitHub, seulement pour une version (étiquette `v*`) ou à la
       demande.
 - [x] Version de Rust fixée par un `rust-toolchain.toml`.
-- [ ] Licence choisie et fichiers `LICENSE` ajoutés. `Cargo.toml` annonce « MIT OR Apache-2.0 »,
-      sans les textes.
+- [x] Licence « MIT OR Apache-2.0 », textes ajoutés.
 
 **Terminé quand** les trois systèmes sont au vert. Cela prouve la compilation et les tests, pas le
 son : ces vérifications n'ouvrent aucune carte audio.
@@ -115,7 +114,8 @@ Le tempo variable (batteur, vieux disques) demande une autre représentation de 
 
 - [ ] Essais réels sous Linux (PipeWire) et macOS : son, MIDI, dialogues, endurance.
 - [ ] Installeurs produits par l'intégration continue, avec icône et numéro de version.
-- [ ] Signature Windows et notarisation macOS, si diffusion publique : comptes payants.
+- [ ] Signature Windows et notarisation macOS : comptes payants.
+- [ ] Licences des dépendances jointes aux installeurs (MPL-2.0 pour symphonia, polices d'egui…).
 - [ ] Guide d'utilisation court et mappings documentés.
 
 **Terminé quand** une autre personne installe l'application et mixe sans aide.
@@ -144,9 +144,10 @@ vinyle à timecode, tempo variable, casque sur une deuxième carte son.
 
 ## Décisions à prendre
 
+Déjà décidé : diffusion publique.
+
 | Question | Nécessaire pour |
 |---|---|
-| Usage personnel ou diffusion publique ? | Licence, signature, étape 6 |
 | Quel contrôleur, avec quelle carte son ? | Étape 3 |
 | Quels styles de musique ? | Corpus de l'étape 2 |
 | Linux et macOS dès la 1.0 ? | Étape 6 |

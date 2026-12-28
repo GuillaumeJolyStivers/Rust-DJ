@@ -34,3 +34,7 @@ Copier [generic.toml](crates/dj-midi/mappings/generic.toml) dans le dossier `map
 `library.db`, puis adapter `ports` et les numéros. Ce dossier de données est `%APPDATA%\RustDJ`
 (Windows), `~/Library/Application Support/RustDJ` (macOS) ou `~/.local/share/rust-dj` (Linux).
 La variable `RUST_DJ_DATA` permet d'en choisir un autre.
+
+## Licence
+
+Au choix : [MIT](LICENSE-MIT) ou [Apache 2.0](LICENSE-APACHE).
