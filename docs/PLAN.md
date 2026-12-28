@@ -1,6 +1,6 @@
 # Plan de développement
 
-Établi le 28 décembre 2026, à partir du code (commit `d1ebea9`) et des
+Établi le 28 décembre 2026, à partir du code (commit `afcc5ab`) et des
 [limites connues](ARCHITECTURE.md#6-limites-connues).
 
 **Objectif de la version 1.0 : jouer un set complet de deux heures, avec un contrôleur et un casque,
