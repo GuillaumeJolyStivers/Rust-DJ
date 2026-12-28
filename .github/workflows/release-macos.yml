@@ -1,13 +1,11 @@
-name: CI
+name: macOS (versions)
 
+# Windows et Linux se vérifient en local avec scripts/check.ps1. macOS n'est testé que pour une
+# version (étiquette v*), ou à la demande depuis l'onglet Actions.
 on:
   push:
+    tags: ["v*"]
   workflow_dispatch:
-
-# Un nouvel envoi sur la même branche annule la vérification précédente.
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -18,21 +16,12 @@ env:
 
 jobs:
   test:
-    name: ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-latest
     timeout-minutes: 45
-    strategy:
-      # Un système en échec ne doit pas masquer le résultat des autres.
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: En-têtes ALSA
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
       # Version fixée par rust-toolchain.toml.
       - name: Rust
         run: rustup toolchain install && rustc -vV
@@ -41,5 +30,5 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Pas de carte son ici : les essais sur vrai matériel restent manuels.
       - name: Tests
-        if: always()
+        if: "!cancelled()"
         run: cargo test --workspace --locked

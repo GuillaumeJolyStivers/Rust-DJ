@@ -146,6 +146,7 @@ impl Renderer {
         Self { lease, scratch, channels, sample_rate, previous: None, stats }
     }
 
+    #[cfg(windows)]
     pub(crate) fn stats(&self) -> &StreamStats {
         &self.stats
     }
@@ -233,8 +234,10 @@ impl AudioOutput {
 
     /// Arrête le flux et récupère le moteur.
     pub fn stop(self) -> Option<Engine> {
-        if let Stream::Cpal(s) = &self.stream {
-            let _ = s.pause();
+        match &self.stream {
+            Stream::Cpal(s) => _ = s.pause(),
+            #[cfg(windows)]
+            Stream::Wasapi(_) => {}
         }
         drop(self.stream);
         self.back.recv_timeout(Duration::from_secs(1)).ok()

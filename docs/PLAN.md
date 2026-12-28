@@ -8,7 +8,7 @@ sans incident.** Tout ce qui n'y contribue pas vient après.
 
 | Étape | Résultat | Taille | Dépend de |
 |---|---|---|---|
-| 0. Socle | Chaque changement est vérifié sur trois systèmes | S | – |
+| 0. Socle | Windows et Linux vérifiés en local, macOS à chaque version | S | – |
 | 1. Fiabilité | L'application tient des heures et se remet des pannes | M | 0 |
 | 2. Rythme | Grilles justes sur de vrais morceaux, sync continu | L | 0 |
 | 3. Matériel | Un contrôleur réel et une pré-écoute casque validés | M | 1, et le matériel |
@@ -23,14 +23,15 @@ sur du vrai matériel. Les étapes 1 et 2 sont indépendantes et peuvent s'inver
 
 ## Étape 0 : socle (S)
 
-- [ ] Intégration continue GitHub : `cargo test --workspace` et `clippy -D warnings` sous Windows,
-      Linux et macOS. Le code n'a jamais été compilé sur les deux derniers.
-- [ ] Version de Rust fixée par un `rust-toolchain.toml`.
+- [x] Clippy et tests sous Windows et Linux (WSL), en local : `pwsh scripts/check.ps1`.
+- [x] Clippy et tests sous macOS sur GitHub, seulement pour une version (étiquette `v*`) ou à la
+      demande.
+- [x] Version de Rust fixée par un `rust-toolchain.toml`.
 - [ ] Licence choisie et fichiers `LICENSE` ajoutés. `Cargo.toml` annonce « MIT OR Apache-2.0 »,
       sans les textes.
 
 **Terminé quand** les trois systèmes sont au vert. Cela prouve la compilation et les tests, pas le
-son : les machines d'intégration n'ont pas de carte audio.
+son : ces vérifications n'ouvrent aucune carte audio.
 
 ## Étape 1 : fiabilité (M)
 
@@ -139,7 +140,7 @@ vinyle à timecode, tempo variable, casque sur une deuxième carte son.
 | Key-lock décevant ou trop lourd | Retard de l'étape 4 | Maquette d'abord ; la 0.5 n'en dépend pas |
 | Pas de contrôleur sous la main | Étape 3 bloquée | Le choisir dès maintenant, avancer 1 et 2 |
 | Pilote audio instable en exclusif | Coupures en public | Endurance sur la machine du set, mode 5 ou 10 ms |
-| Linux ou macOS ne compilent pas | Travail imprévu | Étape 0 en premier |
+| Une régression macOS passe inaperçue jusqu'à la version | Correction tardive | Lancer la vérification à la demande après un changement propre à un système |
 
 ## Décisions à prendre
 

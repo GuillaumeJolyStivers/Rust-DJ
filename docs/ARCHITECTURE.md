@@ -135,6 +135,10 @@ minute à 44,1 kHz.
 | Coût CPU | médiane, p99,9 et maximum selon le buffer | `cargo run --release -p dj-core --example engine_bench` |
 | Gigue, coupures | vraie carte son, silencieux, code de sortie 1 si incident | `cargo run --release -p dj-audio --example rt_probe -- 60 --exclusif --stress` |
 
+Tout vérifier sous Windows et Linux (WSL) à la fois : `pwsh scripts/check.ps1`. Dans WSL, il faut
+Rust, `rsync`, un compilateur C, `pkg-config` et `libasound2-dev`. macOS est vérifié sur GitHub, pour les
+versions seulement (étiquette `v*`) ou à la demande.
+
 Après un changement sonore voulu : `UPDATE_GOLDEN=1 cargo test -p dj-core --test golden`.
 
 ### Mesures du 28 décembre 2026
@@ -190,8 +194,8 @@ sur la machine et la carte son visées.
 - Le mapping DDJ-400 **n'a pas été vérifié** sur l'appareil. Aucun contrôleur réel n'a été testé.
 
 **Plateformes**
-- Compilé et testé sous Windows uniquement. Linux et macOS sont visés par le choix des
-  dépendances, mais ni compilés ni essayés.
+- L'application n'a été utilisée que sous Windows. Linux et macOS compilent et passent les tests
+  automatiques, mais ni le son, ni le MIDI, ni l'interface n'y ont été essayés.
 
 **Fichiers**
 - Pas d'AAC/M4A ni d'Opus. Au-delà de deux canaux, seuls les deux premiers sont lus.
