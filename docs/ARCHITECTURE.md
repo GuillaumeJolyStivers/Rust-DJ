@@ -33,6 +33,7 @@ crates/
   dj-ui/src/                  application egui
     settings.rs               réglages gardés, dans settings.toml
     journal.rs                incidents, dans journal.log
+    awake.rs                  écran gardé allumé pendant la lecture
 ```
 
 ## 2. Dépendances
@@ -124,6 +125,10 @@ L'ordre est garanti dans une file, pas entre un réglage et un événement.
 - **Moteur perdu** : si le pilote ne le rend pas en une seconde, `Engine::succeed` en construit un autre
   d'après le dernier état publié : pistes, positions, cues, boucles, réglages. MIDI et visuels sont
   rebranchés sans s'arrêter. L'ancien, s'il se réveille, ne produit que du silence et ne publie plus.
+- **Écran gardé allumé** dès qu'un deck joue ou que les visuels tournent, et trois minutes après. Demande au
+  système (`SetThreadExecutionState`, `caffeinate`, `org.freedesktop.ScreenSaver`), sans réglage modifié. Un
+  écran déjà éteint n'est pas rallumé. Sous Linux, un bureau sans cette interface éteint quand même : noté
+  dans le journal.
 - **Fenêtre réduite** : egui n'appelle plus `ui`. La surveillance du son, les chargements et la libération
   des pistes sont donc dans `App::logic`, qui continue. Ne rien y dessiner.
 - **Journal** : `journal.log` note sorties ouvertes, coupures, pannes, erreurs de décodage et plantages de

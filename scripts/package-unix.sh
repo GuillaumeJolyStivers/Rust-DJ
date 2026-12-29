@@ -12,10 +12,13 @@ shift
 if [ "$mode" = essai ]; then
     RUST_DJ_DATA=$(mktemp -d)
     export RUST_DJ_DATA
-    "$1" &
+    "$1" --essai 2 &
     pid=$!
     sleep 15
     kill -0 "$pid" || { echo "Le programme s'est arrêté"; cat "$RUST_DJ_DATA"/journal.log || true; exit 1; }
+    # Les visuels tournent : l'écran doit être gardé allumé.
+    [ "$(uname)" != Darwin ] || pmset -g assertions | grep -i caffeinate ||
+        { cat "$RUST_DJ_DATA"/*.log; exit 1; }
     kill "$pid"
     cat "$RUST_DJ_DATA/journal.log"
     ! grep PLANTAGE "$RUST_DJ_DATA/journal.log"

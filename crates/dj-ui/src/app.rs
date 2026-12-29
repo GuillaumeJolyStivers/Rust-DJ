@@ -3,6 +3,7 @@
 //! Le thread UI ne partage aucun verrou avec le thread audio. S'il se fige (dialogue système,
 //! fenêtre déplacée sous Windows), le son continue.
 
+use crate::awake::Awake;
 use crate::deck_view::DeckView;
 use crate::journal::Journal;
 use crate::library_view::{LibraryAction, LibraryView};
@@ -127,6 +128,7 @@ pub struct DjApp {
     settings: Settings,
     store: Store,
     journal: Journal,
+    awake: Awake,
     noted: Noted,
     trial: Option<Trial>,
     /// Durée moyenne d'une image pendant la lecture, en secondes.
@@ -184,6 +186,7 @@ impl DjApp {
             settings,
             store,
             journal,
+            awake: Awake::new(),
             trial: opts.trial.map(|d| Trial {
                 end: Instant::now() + d,
                 report: Instant::now() + TRIAL_REPORT.min(d / 4),
@@ -793,6 +796,11 @@ impl DjApp {
         self.handle_loader_events();
         self.visuals.update(&self.shared);
         if let Some(e) = self.visuals.incident() {
+            self.journal.log(e);
+        }
+        let playing = DeckId::ALL.into_iter().any(|d| self.shared.deck(d).playing());
+        let active = self.visuals.running() || playing;
+        if let Some(e) = self.awake.update(active) {
             self.journal.log(e);
         }
         self.persist_cues();

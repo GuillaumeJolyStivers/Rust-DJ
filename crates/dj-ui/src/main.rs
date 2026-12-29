@@ -4,6 +4,7 @@
 //! `--essai` : lecture en boucle, muette, avec les visuels, puis fermeture. Voir `scripts/endurance.ps1`.
 
 mod app;
+mod awake;
 mod deck_view;
 mod journal;
 mod library_view;

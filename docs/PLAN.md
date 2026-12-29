@@ -53,6 +53,8 @@ son : ces vérifications n'ouvrent aucune carte audio.
 - [x] **Endurance** de l'application : quatre heures en mode standard, avec les visuels. 0 coupure, 0 panne,
       mémoire stable, 70 images/s (29 décembre 2026, `scripts/endurance.ps1`).
 - [ ] Endurance en mode exclusif, à 3 ms : `rt_probe`, puis l'application.
+- [x] **Écran gardé allumé** et ordinateur éveillé pendant la lecture, sur les trois systèmes. Écran éteint,
+      les visuels tombaient de 70 à 4 images/s. À vérifier encore sur un vrai bureau Linux et un vrai Mac.
 - [ ] **Enceintes Bluetooth gardées en éveil** : sur une sortie Bluetooth, envoyer en continu un bruit
       blanc très faible, inaudible. Sinon l'enceinte passe en économie d'énergie pendant les silences,
       et le son revient avec un gros retard ou un début coupé.
@@ -67,7 +69,7 @@ son : ces vérifications n'ouvrent aucune carte audio.
 
 **Terminé quand** quatre heures de lecture donnent 0 coupure et une mémoire stable, et qu'une carte
 son débranchée puis rebranchée n'arrête pas le set. En Bluetooth, le son repart sans retard ajouté
-après dix minutes de silence.
+après dix minutes de silence. Une heure de lecture sans toucher l'ordinateur laisse l'écran allumé.
 
 ## Étape 2 : rythme (L)
 

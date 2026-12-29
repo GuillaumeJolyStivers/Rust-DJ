@@ -21,5 +21,13 @@ serde.workspace = true
 toml.workspace = true
 time.workspace = true
 
+# Écran gardé allumé, voir `awake.rs`. Déjà utilisés par eframe et cpal.
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = ["Win32_System_Power"]
+
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+zbus = "5"
+
 [lints]
 workspace = true

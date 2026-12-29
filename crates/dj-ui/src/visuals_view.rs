@@ -64,6 +64,10 @@ impl VisualsView {
         }
     }
 
+    pub fn running(&mut self) -> bool {
+        self.host.as_mut().is_some_and(VisualHost::active)
+    }
+
     pub fn start(&mut self) {
         if let Some(h) = &mut self.host {
             h.start();
