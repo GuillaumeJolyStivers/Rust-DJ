@@ -90,15 +90,23 @@ fn visuals_crash_alone_and_come_back() {
     host.start();
     let s = until(&mut host, "synchro", 60, |s| s.kicks.len() >= 6);
     let error = s.sync_error_ms().expect("kicks");
-    // Un éclair apparaît au plus tôt sur l'image qui suit le kick : jamais en avance.
-    // Machine virtuelle sans vraie carte : l'image suivante arrive plus tard, d'où la seconde borne.
     let fps = s.alive.as_ref().map_or(0.0, |a| a.fps);
-    let limit = (2000.0 / fps.max(1.0)).max(40.0);
-    assert!(
-        (0.0..limit).contains(&error),
-        "image décalée de {error} ms, à {fps} images/s"
-    );
-    eprintln!("décalage {error:.1} ms, à {fps:.0} images/s");
+    eprintln!("au départ : décalage {error:.1} ms, à {fps:.0} images/s");
+    // Un éclair apparaît au plus tôt sur l'image qui suit le kick : jamais en avance.
+    assert!(error >= 0.0, "image en avance de {} ms", -error);
+    if fps >= 50.0 {
+        assert!(error < 40.0, "image décalée de {error} ms");
+    } else {
+        // Machine virtuelle sans vraie carte : la qualité baisse d'abord, puis la synchro doit tenir.
+        // L'image suivante arrive plus tard, d'où la limite de deux images.
+        until(&mut host, "synchro d'une machine lente", 30, |s| {
+            let mut last: Vec<f64> = s.kicks.iter().rev().take(6).map(|k| k.1 - k.0).collect();
+            last.sort_by(f64::total_cmp);
+            let fps = s.alive.as_ref().map_or(0.0, |a| a.fps as f64);
+            let limit = (2.0 / fps.max(1.0)).clamp(0.04, 0.1);
+            last.len() == 6 && (0.0..limit).contains(&last[3])
+        });
+    }
     assert!(!s.calibration.is_empty());
 
     for (n, command) in [(1, Command::Crash), (2, Command::Crash), (3, Command::Hang)] {
