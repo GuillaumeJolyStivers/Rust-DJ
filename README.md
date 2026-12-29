@@ -13,8 +13,9 @@ puis l'extraire :
   avertissement.
 - **macOS 11 ou plus récent**, Intel ou Apple Silicon : ouvrir `Rust-DJ.app`. macOS la bloque la première
   fois : l'autoriser dans Réglages Système, Confidentialité et sécurité, « Ouvrir quand même ».
-- **Linux** 64 bits : lancer `./rust-dj`. Les versions minimales de glibc et des bibliothèques sont dans
-  `PREREQUIS.txt`, dans l'archive.
+- **Linux** 64 bits : lancer `./rust-dj`. Il faut **glibc 2.43 ou plus récente** (Ubuntu 26.04 par exemple ;
+  `ldd --version` donne la version), ALSA (`libasound2`), un bureau Wayland ou X11, et `libxkbcommon-x11`
+  sous X11. Sur un système plus ancien, compiler depuis les sources.
 
 Les avertissements viennent de l'absence de signature payante. Le son n'a été essayé que sous Windows.
 

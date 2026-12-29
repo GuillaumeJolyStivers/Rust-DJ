@@ -17,8 +17,8 @@ env:
   MACOSX_DEPLOYMENT_TARGET: "11.0"
 
 jobs:
-  mac:
-    name: Mac ${{ matrix.arch }}
+  tests:
+    name: Tests ${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -40,36 +40,52 @@ jobs:
       # Pas de carte son ici : les essais sur vrai matériel restent manuels.
       - name: Tests
         if: "!cancelled()"
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast -- --nocapture
+
+  # Un seul Mac compile pour les deux processeurs : les Mac Apple Silicon de GitHub manquent parfois.
+  paquet:
+    name: Paquet macOS
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: rustup toolchain install && rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Programme
+        run: cargo build --release --locked -p dj-ui --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - name: Paquet
         run: |
-          cargo build --release --locked -p dj-ui
-          cp target/release/rust-dj rust-dj-${{ matrix.arch }}
+          bash scripts/package-unix.sh macos \
+            target/aarch64-apple-darwin/release/rust-dj target/x86_64-apple-darwin/release/rust-dj
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: programme-${{ matrix.arch }}
-          path: rust-dj-${{ matrix.arch }}
+          name: paquet-macos
+          path: target/paquet/rust-dj-*
           if-no-files-found: error
 
-  mac-paquet:
-    name: Paquet macOS
-    needs: mac
-    runs-on: macos-15
-    timeout-minutes: 15
+  demarrage:
+    name: Démarrage ${{ matrix.arch }}
+    needs: paquet
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, arch: arm64 }
+          - { os: macos-15-intel, arch: x86_64 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: programme-*
-          merge-multiple: true
-      - name: Paquet
-        run: rustup toolchain install && bash scripts/package-unix.sh macos rust-dj-arm64 rust-dj-x86_64
-      - name: Démarrage
-        run: bash scripts/package-unix.sh essai target/paquet/Rust-DJ.app/Contents/MacOS/rust-dj
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
           name: paquet-macos
-          path: target/paquet/rust-dj-*
-          if-no-files-found: error
+      - name: Démarrage
+        run: |
+          shasum -a 256 -c rust-dj-*.sha256
+          ditto -x -k rust-dj-*-macos.zip .
+          bash scripts/package-unix.sh essai rust-dj-*-macos/Rust-DJ.app/Contents/MacOS/rust-dj

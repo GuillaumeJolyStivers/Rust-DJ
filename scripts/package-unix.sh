@@ -59,6 +59,9 @@ linux)
         echo "Versions minimales :"
         objdump -T "$work/$name/rust-dj" | grep -oE '(GLIBC|GCC|ALSA)_[0-9.]+' | sort -Vu |
             awk -F_ '{ v[$1] = $2 } END { for (n in v) print "  " n " " v[n] }' | sort
+        echo "Chargées au démarrage :"
+        echo "  libxkbcommon, et libxkbcommon-x11 sous X11"
+        echo "  un pilote Vulkan ou OpenGL (Mesa ou celui de la carte)"
     } | tee "$work/$name/PREREQUIS.txt"
     tar -C "$work" -czf "$out/$file" "$name"
     ;;
