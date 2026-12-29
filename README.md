@@ -68,6 +68,10 @@ le même dossier. Le supprimer remet tout à zéro.
 contient des noms de fichiers et d'appareils : le relire avant de le partager. Les messages des visuels
 sont dans `visuels.log`.
 
+Sous Windows, l'affichage passe par DirectX 12 : certains pilotes Vulkan d'Intel font planter le programme
+dès l'ouverture. La variable d'environnement `WGPU_BACKEND` (`dx12`, `vulkan` ou `gl`) impose un autre choix, pour
+l'interface et les visuels.
+
 ## Licence
 
 Au choix : [MIT](LICENSE-MIT) ou [Apache 2.0](LICENSE-APACHE).

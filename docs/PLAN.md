@@ -118,6 +118,8 @@ Déjà fait : processus séparé, synchro mesurée, IA locale, test de l'ordinat
 - [ ] **Mixer avec le retard du son** : vérifier à l'oreille que le casque reste en direct pendant que
       la salle est retardée. Dépend de la carte à quatre canaux de l'étape 3.
 - [ ] Autres scènes que le kaléidoscope, et choix de la scène au contrôleur.
+- [ ] Correctif du plantage Intel (Vulkan exclu sous Windows, 0.1.2) à confirmer sur le PC Intel : interface
+      et visuels, sans `WGPU_BACKEND`.
 - [ ] Au moins une carte AMD ou Intel, et un portable sur batterie.
 - [ ] Si l'IA en 768×768 vaut le coup à l'œil : partager les images sur la carte sans passer par la
       mémoire centrale, pour dépasser les 20 images d'IA par seconde.

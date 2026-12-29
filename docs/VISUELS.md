@@ -241,6 +241,13 @@ python tools/visuals/export_model.py --out target/visuels/models --weights candy
 - Si QNN refuse le modèle, la cause probable est `InstanceNormalization` : la remplacer par une
   normalisation par lot à l'entraînement. Le message exact s'affiche à la ligne « IA ».
 
+## Interface graphique
+
+`Gpu::backends` choisit pour les visuels et, sous Windows, pour l'interface : DirectX 12 sous Windows, Metal
+sous macOS, Vulkan sous Linux. Vulkan est exclu sous Windows : le pilote Intel `igvk64.dll` 31.0.101.2127
+plante (0xC0000005) pendant l'ouverture de la carte, et un plantage natif ne se rattrape pas. `WGPU_BACKEND`
+l'emporte. La calibration étant gardée par backend, elle est refaite une fois après ce changement.
+
 ## Mesures
 
 RTX 4060 Ti 16 Go, i9-11900, Windows 11, modèle d'essai, ONNX Runtime 1.24.4 avec DirectML.

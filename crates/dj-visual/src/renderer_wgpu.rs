@@ -44,10 +44,21 @@ pub struct Gpu {
 }
 
 impl Gpu {
+    /// Interfaces graphiques à essayer. La variable WGPU_BACKEND (dx12, vulkan, gl, metal) l'emporte.
+    ///
+    /// Pas de Vulkan sous Windows : certains pilotes Intel (igvk64.dll 31.0.101.2127) y plantent dès
+    /// l'ouverture de la carte. C'est un plantage natif, que rien ne rattrape ici.
+    pub fn backends() -> wgpu::Backends {
+        wgpu::Backends::from_env().unwrap_or(if cfg!(windows) {
+            wgpu::Backends::PRIMARY - wgpu::Backends::VULKAN
+        } else {
+            wgpu::Backends::PRIMARY
+        })
+    }
+
     pub fn instance() -> wgpu::Instance {
         wgpu::Instance::new(wgpu::InstanceDescriptor {
-            // Variable WGPU_BACKEND (vulkan, dx12, metal) pour contourner un pilote défectueux.
-            backends: wgpu::Backends::from_env().unwrap_or(wgpu::Backends::PRIMARY),
+            backends: Self::backends(),
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         })
     }

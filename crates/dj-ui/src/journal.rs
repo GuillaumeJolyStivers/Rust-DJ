@@ -163,10 +163,18 @@ fn closed(f: &mut File, size: u64) -> std::io::Result<bool> {
     Ok(String::from_utf8_lossy(&tail).trim_end().ends_with(CLOSED))
 }
 
-/// Note tout plantage, quel que soit le thread, avant le comportement habituel. Écrit directement :
-/// le programme peut s'arrêter juste après.
+/// Écrit directement, sans [`Journal`] : pour un programme qui n'a pas démarré, ou qui va s'arrêter. Au
+/// premier lancement, le dossier n'existe pas encore.
+pub fn log_now(folder: &Path, text: &str) {
+    let _ = std::fs::create_dir_all(folder);
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(file(folder)) {
+        let _ = f.write_all(line(now(), text).as_bytes());
+    }
+}
+
+/// Note tout plantage, quel que soit le thread, avant le comportement habituel.
 pub fn log_panics(folder: &Path) {
-    let (path, previous) = (file(folder), std::panic::take_hook());
+    let (folder, previous) = (folder.to_owned(), std::panic::take_hook());
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current();
         let what = info.payload_as_str().unwrap_or("cause inconnue");
@@ -176,9 +184,7 @@ pub fn log_panics(folder: &Path) {
             thread.name().unwrap_or("sans nom"),
             place.unwrap_or_default()
         );
-        if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {
-            let _ = f.write_all(line(now(), &text).as_bytes());
-        }
+        log_now(&folder, &text);
         previous(info);
     }));
 }
@@ -244,6 +250,14 @@ mod tests {
         assert!(len("journal.log") <= MAX_BYTES + 200 && len("journal.1.log") <= MAX_BYTES + 200);
         assert!(d.read().contains("29999 "), "les plus récentes sont gardées");
         assert_eq!(std::fs::read_dir(&d.0).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn failure_before_the_first_start_is_kept() {
+        let d = Dir::new("premier");
+        log_now(&d.0.join("RustDJ"), "Démarrage impossible");
+        let t = std::fs::read_to_string(file(&d.0.join("RustDJ"))).unwrap();
+        assert!(t.ends_with("  Démarrage impossible\n"), "{t}");
     }
 
     #[test]
