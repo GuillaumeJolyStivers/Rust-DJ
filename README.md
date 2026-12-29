@@ -6,18 +6,21 @@ Logiciel de DJ à deux decks, en Rust. Le thread audio est strictement séparé 
 
 ## Télécharger
 
-Prendre l'archive de la [dernière version](https://github.com/GuillaumeJolyStivers/Rust-DJ/releases/latest),
-puis l'extraire :
+Sur la page de la [dernière version](https://github.com/GuillaumeJolyStivers/Rust-DJ/releases/latest) :
 
-- **Windows 10 ou 11** : lancer `rust-dj.exe`. Au premier lancement, Windows peut afficher un
-  avertissement.
-- **macOS 11 ou plus récent**, Intel ou Apple Silicon : ouvrir `Rust-DJ.app`. macOS la bloque la première
-  fois : l'autoriser dans Réglages Système, Confidentialité et sécurité, « Ouvrir quand même ».
-- **Linux** 64 bits : lancer `./rust-dj`. Il faut **glibc 2.43 ou plus récente** (Ubuntu 26.04 par exemple ;
-  `ldd --version` donne la version), ALSA (`libasound2`), un bureau Wayland ou X11, et `libxkbcommon-x11`
-  sous X11. Sur un système plus ancien, compiler depuis les sources.
+- **Windows 10 ou 11** : lancer `…-windows-x64-installeur.exe`. Aucun droit d'administrateur n'est demandé.
+  Windows peut afficher un avertissement : « Informations complémentaires », puis « Exécuter quand même ».
+- **macOS 11 ou plus récent**, Intel ou Apple Silicon : ouvrir `…-macos.dmg` et glisser Rust-DJ dans
+  Applications. macOS la bloque la première fois : l'autoriser dans Réglages Système, Confidentialité et
+  sécurité, « Ouvrir quand même ».
+- **Ubuntu 26.04** : `sudo apt install ./rust-dj-…-linux-x64.deb`.
+- **Autre Linux** 64 bits : extraire `…-linux-x64.tar.gz` et lancer `./rust-dj`. Il faut **glibc 2.43 ou plus
+  récente** (`ldd --version` donne la version), ALSA (`libasound2`), un bureau Wayland ou X11, et
+  `libxkbcommon-x11` sous X11. Sur un système plus ancien, compiler depuis les sources.
 
-Les avertissements viennent de l'absence de signature payante. Le son n'a été essayé que sous Windows.
+Les archives `.zip` contiennent le même programme, sans installation. Désinstaller ne supprime ni la
+bibliothèque ni les réglages. Les avertissements viennent de l'absence de signature payante. Le son n'a été
+essayé que sous Windows.
 
 ## Lancer depuis les sources
 

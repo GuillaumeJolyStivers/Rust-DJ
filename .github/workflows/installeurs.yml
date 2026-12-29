@@ -1,0 +1,110 @@
+name: Installeurs Windows et macOS
+
+# À partir des archives d'une version déjà publiée, vérifiées puis emballées, jamais recompilées. Le
+# paquet Ubuntu se fait dans WSL avec packaging/deb.sh. Les fichiers sont à joindre à la version à la main.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version publiée, par exemple 0.1.1
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version }}
+  URL: https://github.com/${{ github.repository }}/releases/download/v${{ inputs.version }}
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Installeur
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $n = "rust-dj-$env:VERSION-windows-x64"
+          foreach ($f in "$n.zip", "$n.zip.sha256") { curl.exe -fsSL --retry 6 --retry-all-errors -O "$env:URL/$f"; if ($LASTEXITCODE) { throw $f } }
+          if ((Get-FileHash "$n.zip").Hash -ne (Get-Content "$n.zip.sha256").Split(' ')[0]) { throw 'Empreinte fausse' }
+          Expand-Archive "$n.zip" .
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$env:VERSION" "/DSource=$PWD\$n" "/O$PWD\sortie" packaging\windows.iss
+          if ($LASTEXITCODE) { throw 'ISCC' }
+          $s = Get-Item sortie\*.exe
+          [IO.File]::WriteAllText("$s.sha256", "$((Get-FileHash $s).Hash.ToLower())  $($s.Name)`n")
+      - name: Installation, mise à jour, désinstallation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = (Get-Item sortie\*.exe).FullName
+          $app = "$env:LOCALAPPDATA\Programs\Rust-DJ"
+          $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Rust-DJ.lnk"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6F0B8C52-3D1E-4C57-9B7A-2E4D5A91C0F3}_is1'
+          $data = "$env:APPDATA\RustDJ"
+          function Install { $p = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru; if ($p.ExitCode) { throw "installation : $($p.ExitCode)" } }
+          function Check($ok, $what) { if (-not $ok) { throw "ÉCHEC : $what" }; "ok : $what" }
+          Install
+          Check ((Get-FileHash "$app\rust-dj.exe").Hash -eq (Get-FileHash "rust-dj-$env:VERSION-windows-x64\rust-dj.exe").Hash) 'programme identique à celui publié'
+          Check (Test-Path $link) 'raccourci du menu Démarrer'
+          Check ((Get-ItemProperty $key).DisplayVersion -eq $env:VERSION) 'présent dans les applications installées'
+          $p = Start-Process "$app\rust-dj.exe" -PassThru
+          Start-Sleep 10
+          $p.Refresh(); $alive = -not $p.HasExited
+          Get-Content "$data\journal.log"
+          Check $alive 'le programme installé démarre'
+          # Mise à jour pendant que Rust-DJ tourne : l'installeur doit le fermer lui-même.
+          Set-Content "$app\docs\ancien.md" 'reste'
+          Install
+          Check (-not (Test-Path "$app\docs\ancien.md")) 'mise à jour, anciens fichiers retirés'
+          Get-Process rust-dj -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 2
+          Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
+          for ($i = 0; $i -lt 20 -and (Test-Path $app); $i++) { Start-Sleep 1 }
+          Check (-not (Test-Path $app)) 'dossier retiré'
+          Check (-not (Test-Path $link)) 'raccourci retiré'
+          Check (-not (Test-Path $key)) 'entrée de désinstallation retirée'
+          Check (Test-Path "$data\library.db") 'bibliothèque et réglages conservés'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installeur-windows
+          path: sortie/*
+          if-no-files-found: error
+
+  macos:
+    name: macOS
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Image disque
+        run: |
+          set -euo pipefail
+          n=rust-dj-$VERSION-macos
+          for f in $n.zip $n.zip.sha256; do curl -fsSL --retry 6 --retry-all-errors -O "$URL/$f"; done
+          shasum -a 256 -c $n.zip.sha256
+          ditto -x -k $n.zip .
+          ln -s /Applications $n/Applications
+          mkdir sortie
+          hdiutil create -volname Rust-DJ -srcfolder $n -fs HFS+ -format UDZO sortie/$n.dmg
+          (cd sortie && shasum -a 256 $n.dmg | tee $n.dmg.sha256)
+      - name: Installation et démarrage
+        run: |
+          set -euo pipefail
+          hdiutil attach -nobrowse -mountpoint "$PWD/disque" sortie/*.dmg
+          ls -l disque
+          cp -R disque/Rust-DJ.app /Applications/
+          hdiutil detach disque
+          codesign --verify --strict /Applications/Rust-DJ.app
+          bash scripts/package-unix.sh essai /Applications/Rust-DJ.app/Contents/MacOS/rust-dj
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installeur-macos
+          path: sortie/*
+          if-no-files-found: error

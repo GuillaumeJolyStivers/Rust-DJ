@@ -166,8 +166,11 @@ et que l'auto-mix tient une heure sans silence ni intervention.
 ## Étape 7 : distribution (M)
 
 - [ ] Essais réels sous Linux (PipeWire) et macOS : son, MIDI, dialogues, endurance.
-- [ ] Installeurs produits par l'intégration continue, avec icône et numéro de version.
+- [ ] Icône dans le programme lui-même (fenêtre, `.exe`, application macOS), pas seulement dans
+      l'installeur.
 - [x] Archives sans installeur pour Windows, macOS et Linux, depuis la version 0.1.0.
+- [x] Installeurs avec icône : Windows (Inno Setup), macOS (image disque), Ubuntu (`.deb`). Voir
+      `packaging/`.
 - [ ] Signature Windows et notarisation macOS : comptes payants.
 - [ ] Licences des dépendances jointes aux installeurs (MPL-2.0 pour symphonia, polices d'egui…).
 - [ ] **Visuels sans manipulation** : ONNX Runtime et les modèles se posent aujourd'hui à la main.

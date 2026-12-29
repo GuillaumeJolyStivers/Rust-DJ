@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Rust-DJ
+Comment=Logiciel de DJ à deux decks
+Exec=rust-dj %F
+Icon=rust-dj
+Terminal=false
+Categories=AudioVideo;Audio;
+MimeType=audio/mpeg;audio/flac;audio/x-wav;audio/ogg;
