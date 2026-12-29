@@ -4,7 +4,21 @@ Logiciel de DJ à deux decks, en Rust. Le thread audio est strictement séparé 
 
 ![Deux decks synchronisés](docs/capture.png)
 
-## Lancer
+## Télécharger
+
+Prendre l'archive de la [dernière version](https://github.com/GuillaumeJolyStivers/Rust-DJ/releases/latest),
+puis l'extraire :
+
+- **Windows 10 ou 11** : lancer `rust-dj.exe`. Au premier lancement, Windows peut afficher un
+  avertissement.
+- **macOS 11 ou plus récent**, Intel ou Apple Silicon : ouvrir `Rust-DJ.app`. macOS la bloque la première
+  fois : l'autoriser dans Réglages Système, Confidentialité et sécurité, « Ouvrir quand même ».
+- **Linux** 64 bits : lancer `./rust-dj`. Les versions minimales de glibc et des bibliothèques sont dans
+  `PREREQUIS.txt`, dans l'archive.
+
+Les avertissements viennent de l'absence de signature payante. Le son n'a été essayé que sous Windows.
+
+## Lancer depuis les sources
 
 ```sh
 cargo run --release -p dj-ui                            # application
@@ -16,6 +30,9 @@ Un compilateur C est nécessaire partout, pour SQLite.
 
 Le bouton **Raccourcis** liste les touches. Elles sont au même endroit en AZERTY et en QWERTY.
 
+Le bouton **Visuels** lance des images synchronisées sur la musique, dans un processus séparé : si elles
+plantent, le son continue. Détails dans [VISUELS.md](docs/VISUELS.md).
+
 ## Organisation
 
 | Crate | Rôle |
@@ -23,6 +40,7 @@ Le bouton **Raccourcis** liste les touches. Elles sont au même endroit en AZERT
 | `dj-core` | Moteur de mixage, DSP, analyse BPM et forme d'onde. Aucune E/S. |
 | `dj-audio` | Sortie audio, décodage, bibliothèque SQLite. |
 | `dj-midi` | Contrôleurs : mapping TOML, jogwheels, LED. |
+| `dj-visual` | Visuels synchronisés, stylisés par une IA locale. Voir [VISUELS.md](docs/VISUELS.md). |
 | `dj-ui` | Interface (egui). |
 
 Conception, flux de données, plan de test et limites : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -34,6 +52,17 @@ Copier [generic.toml](crates/dj-midi/mappings/generic.toml) dans le dossier `map
 `library.db`, puis adapter `ports` et les numéros. Ce dossier de données est `%APPDATA%\RustDJ`
 (Windows), `~/Library/Application Support/RustDJ` (macOS) ou `~/.local/share/rust-dj` (Linux).
 La variable `RUST_DJ_DATA` permet d'en choisir un autre.
+
+## Réglages
+
+Sortie audio, latence, casque, contrôleur, crossfader et visuels sont gardés dans `settings.toml`, dans
+le même dossier. Le supprimer remet tout à zéro.
+
+## En cas de problème
+
+`journal.log`, dans le même dossier, garde la trace des coupures, pannes et plantages, avec l'heure. Il
+contient des noms de fichiers et d'appareils : le relire avant de le partager. Les messages des visuels
+sont dans `visuels.log`.
 
 ## Licence
 

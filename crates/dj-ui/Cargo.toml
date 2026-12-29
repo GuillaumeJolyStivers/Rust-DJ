@@ -14,8 +14,12 @@ path = "src/main.rs"
 dj-core.workspace = true
 dj-audio.workspace = true
 dj-midi.workspace = true
+dj-visual.workspace = true
 eframe.workspace = true
 rfd.workspace = true
+serde.workspace = true
+toml.workspace = true
+time.workspace = true
 
 [lints]
 workspace = true

@@ -4,7 +4,10 @@
 //! fenêtre déplacée sous Windows), le son continue.
 
 use crate::deck_view::DeckView;
+use crate::journal::Journal;
 use crate::library_view::{LibraryAction, LibraryView};
+use crate::settings::{Settings, Store};
+use crate::visuals_view::VisualsView;
 use crate::widgets::{BG, DIM, PANEL, RED, YELLOW};
 use crate::{mixer_view, shortcuts, waveform_view};
 use dj_audio::{
@@ -26,6 +29,8 @@ pub struct Options {
     pub db: PathBuf,
     /// Pistes à charger au démarrage sur A puis B.
     pub files: Vec<PathBuf>,
+    /// Essai d'endurance de cette durée.
+    pub trial: Option<Duration>,
 }
 
 /// Accès au moteur depuis les vues. Mémorise les envois refusés pour les signaler une fois.
@@ -46,6 +51,55 @@ impl Sender {
     }
 }
 
+/// L'UI et le MIDI, chacun avec sa file.
+const SOURCES: usize = 2;
+/// Un son arrêté sans erreur ne se signale pas : on surveille l'avancée des callbacks.
+const STALL_S: f32 = 3.0;
+/// Deuxième arrêt dans ce délai : la sortie choisie est en cause.
+const STALL_MEMORY: Duration = Duration::from_secs(30);
+
+struct Watch {
+    callbacks: u64,
+    still: f32,
+    seen: Instant,
+    last_stall: Option<Instant>,
+}
+
+impl Watch {
+    fn new() -> Self {
+        Self { callbacks: 0, still: 0.0, seen: Instant::now(), last_stall: None }
+    }
+
+    /// Vrai si plus aucun callback n'arrive. `dt` : temps depuis le dernier appel.
+    fn stalled(&mut self, callbacks: u64, dt: f32) -> bool {
+        if callbacks != self.callbacks {
+            (self.callbacks, self.still) = (callbacks, 0.0);
+            return false;
+        }
+        // Interface figée ou veille : un long trou ne prouve rien sur le son.
+        self.still += dt.min(0.25);
+        self.still >= STALL_S
+    }
+}
+
+const TRIAL_REPORT: Duration = Duration::from_secs(300);
+
+/// Essai sans personne : chaque piste finie est rechargée depuis le disque, puis relancée.
+struct Trial {
+    end: Instant,
+    report: Instant,
+    files: Vec<PathBuf>,
+    loading: [bool; 2],
+    loads: u32,
+}
+
+/// Compteurs déjà reportés dans le journal.
+struct Noted {
+    at: Instant,
+    cuts: u64,
+    starved: u64,
+}
+
 pub struct DjApp {
     shared: Arc<Shared>,
     out: Sender,
@@ -55,6 +109,7 @@ pub struct DjApp {
     output: Option<AudioOutput>,
     config: OutputConfig,
     retry_at: Option<Instant>,
+    watch: Watch,
     devices: Vec<OutputDevice>,
     /// Modes rapides de la sortie choisie, en plus du mode standard.
     latencies: Vec<LatencyOption>,
@@ -67,6 +122,13 @@ pub struct DjApp {
     seconds_visible: f64,
     notice: Option<(String, Instant)>,
     help: bool,
+    visuals: VisualsView,
+    /// Ce que l'utilisateur a choisi. `config`, lui, décrit ce qui tourne.
+    settings: Settings,
+    store: Store,
+    journal: Journal,
+    noted: Noted,
+    trial: Option<Trial>,
     /// Durée moyenne d'une image pendant la lecture, en secondes.
     frame_time: f32,
 }
@@ -74,15 +136,21 @@ pub struct DjApp {
 impl DjApp {
     pub fn new(ctx: &egui::Context, opts: Options) -> Self {
         style(ctx);
-        // Deux sources : l'UI et le MIDI, chacune avec sa file.
-        let (engine, mut handles) = Engine::new(48_000, 2);
+        let (mut engine, mut handles) = Engine::new(48_000, SOURCES);
+        let data = opts.db.parent().unwrap_or(Path::new("."));
+        let (journal, mut notice) = Journal::open(data);
+        let (store, settings, unread) = Store::open(data);
+        notice = unread.or(notice);
+        handles.shared.params.set_curve(settings.crossfader);
+        handles.shared.params.set_output_mode(settings.audio.headphones);
+        let tap = engine.attach_tap();
+        let visuals = VisualsView::new(tap, &handles.shared, data, settings.visuals.clone());
         let midi_ctl = handles.controllers.pop();
         let ui_ctl = handles.controllers.pop();
         let (Some(midi_ctl), Some(ui_ctl)) = (midi_ctl, ui_ctl) else {
-            unreachable!("Engine::new(_, 2) renvoie deux contrôleurs")
+            unreachable!("un contrôleur par source")
         };
 
-        let mut notice = None;
         let library = Library::open(&opts.db)
             .map_err(|e| notice = Some(format!("Bibliothèque indisponible : {e}")))
             .ok();
@@ -95,8 +163,9 @@ impl DjApp {
             reclaimer: handles.reclaimer,
             idle: Some(engine),
             output: None,
-            config: OutputConfig::default(),
+            config: settings.audio.config(),
             retry_at: None,
+            watch: Watch::new(),
             devices: Vec::new(),
             latencies: Vec::new(),
             midi: MidiHub::new(midi_ctl, custom),
@@ -111,15 +180,42 @@ impl DjApp {
             seconds_visible: 8.0,
             notice: notice.map(|n| (n, Instant::now())),
             help: false,
+            visuals,
+            settings,
+            store,
+            journal,
+            trial: opts.trial.map(|d| Trial {
+                end: Instant::now() + d,
+                report: Instant::now() + TRIAL_REPORT.min(d / 4),
+                files: opts.files.clone(),
+                loading: [true; 2],
+                loads: 0,
+            }),
+            noted: Noted { at: Instant::now(), cuts: 0, starved: 0 },
             frame_time: 0.0,
         };
+        if let Some((n, _)) = &app.notice {
+            app.journal.log(n.clone());
+        }
         if opts.audio {
             app.open_output();
-            app.refresh_devices();
-            // Un seul contrôleur branché : on le prend. Sinon, l'utilisateur choisit.
-            if let [port] = app.midi_ports.clone().as_slice() {
-                app.connect_midi(port);
+            if app.output.is_none() && app.config.device.is_some() {
+                // La sortie d'hier n'est pas branchée. Le choix reste enregistré.
+                app.config = OutputConfig::default();
+                app.open_output();
+                if app.output.is_some() {
+                    app.warn("Sortie habituelle absente : son sur la sortie par défaut.");
+                }
             }
+            app.refresh_devices();
+            if let Some(port) = midi_at_start(app.settings.controller.as_deref(), &app.midi_ports) {
+                app.connect_midi(&port);
+            }
+        }
+        if app.trial.is_some() {
+            app.shared.params.set(ParamId::MasterGain, 0.0);
+            app.journal.log("Essai d'endurance, volume à zéro");
+            app.visuals.start();
         }
         app.refresh_list();
         for (d, f) in DeckId::ALL.into_iter().zip(opts.files) {
@@ -130,55 +226,167 @@ impl DjApp {
 
     // ---- Audio et MIDI ---------------------------------------------------------------------
 
+    /// Un incident : affiché, et noté dans le journal.
+    fn warn(&mut self, text: impl Into<String>) {
+        let text = text.into();
+        self.journal.log(text.clone());
+        self.say(text);
+    }
+
+    /// Un simple conseil.
     fn say(&mut self, text: impl Into<String>) {
         self.notice = Some((text.into(), Instant::now()));
     }
 
+    fn run_trial(&mut self, ctx: &egui::Context) {
+        let Some(t) = &mut self.trial else { return };
+        let now = Instant::now();
+        let mut again = Vec::new();
+        for (d, f) in DeckId::ALL.into_iter().zip(&t.files) {
+            let st = self.shared.deck(d);
+            // Attendre de l'avoir vue jouer : rechargée, la même piste garde le même identifiant.
+            if st.playing() {
+                t.loading[d.index()] = false;
+            } else if !t.loading[d.index()] {
+                t.loading[d.index()] = true;
+                again.push((d, f.clone()));
+            }
+        }
+        let over = now >= t.end;
+        if over || now >= t.report {
+            t.report = now + TRIAL_REPORT;
+            let sound = self.output.as_ref().map_or("aucune sortie".into(), |o| {
+                let s = &o.stats;
+                format!(
+                    "{} coupure(s), {} callbacks, pire calcul {:.2} ms, gigue p99,9 {} µs",
+                    s.xruns() + s.overruns(),
+                    s.callbacks(),
+                    s.max_callback().as_secs_f64() * 1e3,
+                    s.jitter_us(0.999)
+                )
+            });
+            let (loads, visuals) = (t.loads, self.visuals.summary());
+            self.journal.log(format!("Essai : {sound}, {loads} chargements, {visuals}"));
+        }
+        if over {
+            self.journal.log("Essai terminé");
+            self.trial = None;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        for (d, f) in again {
+            self.load(d, f);
+        }
+    }
+
+    /// Relève les compteurs du thread audio.
+    fn note_cuts(&mut self) {
+        self.noted.at = Instant::now();
+        if let Some(o) = &self.output {
+            let s = &o.stats;
+            let cuts = s.xruns() + s.overruns();
+            if cuts > self.noted.cuts {
+                self.journal.log(format!(
+                    "{} coupure(s), {cuts} depuis l'ouverture. Charge {:.0} %, pire calcul {:.2} ms",
+                    cuts - self.noted.cuts,
+                    s.load() * 100.0,
+                    s.max_callback().as_secs_f64() * 1e3,
+                ));
+                self.noted.cuts = cuts;
+            }
+        }
+        let starved = self.shared.starved_callbacks();
+        if starved > self.noted.starved {
+            let n = starved - self.noted.starved;
+            self.journal.log(format!("Piste pas encore décodée à cet endroit : {n} blocs de silence"));
+            self.noted.starved = starved;
+        }
+    }
+
     fn open_output(&mut self) {
+        self.note_cuts();
         if let Some(o) = self.output.take() {
             self.idle = o.stop();
         }
         self.retry_at = None;
-        let Some(engine) = self.idle.take() else {
-            self.say("Moteur audio perdu : redémarrez l'application.");
-            return;
+        self.watch.still = 0.0;
+        self.visuals.set_device(self.config.device.clone());
+        let engine = match self.idle.take() {
+            Some(e) => e,
+            None => self.new_engine(),
         };
         match AudioOutput::start(engine, &self.config) {
-            Ok(o) => self.output = Some(o),
+            Ok(o) => {
+                let i = &o.info;
+                let period = self.config.period_ms.map_or(String::new(), |p| format!(" {p:.1} ms"));
+                self.journal.log(format!(
+                    "Sortie ouverte : {}, {} Hz, {} canaux, {:?}{period}",
+                    i.device, i.sample_rate, i.channels, self.config.access
+                ));
+                self.noted.cuts = 0;
+                self.output = Some(o);
+            }
             // Mode rapide refusé (sortie occupée, interdite…) : le son avant la latence.
             Err((e, engine)) if self.config.access != Access::Shared => {
                 self.idle = engine.map(|e| *e);
                 (self.config.access, self.config.period_ms) = (Access::Shared, None);
                 self.open_output();
-                self.say(format!("Retour au mode standard : {e}"));
+                self.warn(format!("Retour au mode standard : {e}"));
             }
             Err((e, engine)) => {
                 self.idle = engine.map(|e| *e);
-                self.say(format!("Pas de sortie audio : {e}"));
+                self.warn(format!("Pas de sortie audio : {e}"));
                 self.retry_at = Some(Instant::now() + Duration::from_secs(2));
             }
         }
     }
 
+    /// Le pilote n'a pas rendu le moteur : un successeur reprend pistes, positions et réglages.
+    fn new_engine(&mut self) -> Engine {
+        let tracks = self.decks.each_ref().map(|v| Some((Arc::clone(v.track.as_ref()?), v.grid)));
+        let (mut engine, mut h) = Engine::succeed(&self.shared, SOURCES, tracks);
+        self.visuals.set_tap(engine.attach_tap());
+        if let (Some(midi), Some(ui)) = (h.controllers.pop(), h.controllers.pop()) {
+            self.midi.set_controller(midi);
+            self.out.ctl = ui;
+        }
+        self.reclaimer = h.reclaimer;
+        for v in &self.decks {
+            // Chargement resté dans l'ancienne file : la piste repart du début, avec ses cues.
+            let Some(t) = &v.track else { continue };
+            if t.id() != self.shared.deck(v.id).track_id() {
+                for (i, c) in v.saved_cues.into_iter().enumerate().filter(|(_, c)| c.is_some()) {
+                    self.out.send(v.id, DeckCommand::SetHotCue(i as u8, c));
+                }
+            }
+        }
+        self.warn("Moteur audio relancé : pistes et positions reprises.");
+        engine
+    }
+
     fn refresh_devices(&mut self) {
         match dj_audio::list_devices() {
             Ok(d) => self.devices = d,
-            Err(e) => self.say(format!("Périphériques audio : {e}")),
+            Err(e) => self.warn(format!("Périphériques audio : {e}")),
         }
         self.latencies = dj_audio::latency_options(self.config.device.as_deref());
         match MidiHub::ports() {
             Ok(p) => self.midi_ports = p,
-            Err(e) => self.say(e.to_string()),
+            Err(e) => self.warn(e.to_string()),
         }
     }
 
     fn connect_midi(&mut self, port: &str) {
         if let Err(e) = self.midi.connect(port) {
-            self.say(e.to_string());
+            self.warn(e.to_string());
         }
     }
 
     fn watch_output(&mut self) {
+        let dt = self.watch.seen.elapsed().as_secs_f32();
+        self.watch.seen = Instant::now();
+        if self.noted.at.elapsed() > Duration::from_secs(1) {
+            self.note_cuts();
+        }
         let lost = self.output.as_ref().is_some_and(|o| o.stats.status() == StreamStatus::Lost);
         if lost {
             // Le périphérique choisi a disparu : repli sur la sortie par défaut du système.
@@ -186,8 +394,17 @@ impl DjApp {
             self.latencies = dj_audio::latency_options(None);
             self.open_output();
             if self.output.is_some() {
-                self.say("Sortie audio débranchée : retour à la sortie par défaut.");
+                self.warn("Sortie audio débranchée : retour à la sortie par défaut.");
             }
+        } else if self.output.as_ref().is_some_and(|o| self.watch.stalled(o.stats.callbacks(), dt)) {
+            self.warn("Le son s'était arrêté sans erreur : sortie relancée.");
+            // Même s'il est rendu, ce moteur a pu s'arrêter au milieu d'un calcul : en refaire un.
+            drop(self.output.take().and_then(AudioOutput::stop));
+            if self.watch.last_stall.replace(Instant::now()).is_some_and(|t| t.elapsed() < STALL_MEMORY) {
+                self.config = OutputConfig::default();
+                self.latencies = dj_audio::latency_options(None);
+            }
+            self.open_output();
         } else if self.retry_at.is_some_and(|t| Instant::now() >= t) {
             self.open_output();
         }
@@ -210,7 +427,7 @@ impl DjApp {
                 self.list.rows = rows;
                 self.list.selected = self.list.selected.min(self.list.rows.len().saturating_sub(1));
             }
-            Err(e) => self.say(e.to_string()),
+            Err(e) => self.warn(e.to_string()),
         }
     }
 
@@ -229,6 +446,10 @@ impl DjApp {
                     v.track = Some(Arc::clone(&track));
                     (v.grid, v.waveform, v.playhead, v.saved_cues) = (None, None, 0.0, cues);
                     self.out.send(deck, DeckCommand::Load(track));
+                    if let Some(t) = &mut self.trial {
+                        t.loads += 1;
+                        self.out.send(deck, DeckCommand::Play);
+                    }
                     for (i, c) in cues.into_iter().enumerate().filter(|(_, c)| c.is_some()) {
                         self.out.send(deck, DeckCommand::SetHotCue(i as u8, c));
                     }
@@ -245,7 +466,7 @@ impl DjApp {
                 LoaderEvent::Progress { done, total } => {
                     self.list.progress = (done < total).then_some((done, total));
                 }
-                LoaderEvent::Failed { what, error } => self.say(format!("{what} : {error}")),
+                LoaderEvent::Failed { what, error } => self.warn(format!("{what} : {error}")),
             }
         }
         if changed {
@@ -274,7 +495,17 @@ impl DjApp {
             }
         }
         if let Some(e) = error {
-            self.say(e);
+            self.warn(e);
+        }
+    }
+
+    fn persist_settings(&mut self) {
+        let p = &self.shared.params;
+        self.settings.crossfader = p.curve();
+        self.settings.audio.headphones = p.output_mode();
+        self.settings.visuals = self.visuals.settings();
+        if let Err(e) = self.store.update(&self.settings) {
+            self.warn(e);
         }
     }
 
@@ -379,6 +610,7 @@ impl DjApp {
             if let Some(device) = choice {
                 // Les périodes permises changent d'une carte à l'autre : on repart du standard.
                 self.config = OutputConfig { device, ..Default::default() };
+                self.settings.audio.choose(&self.config);
                 self.latencies = dj_audio::latency_options(self.config.device.as_deref());
                 self.open_output();
             }
@@ -436,8 +668,14 @@ impl DjApp {
                 }
             });
             match port {
-                Some(Some(n)) => self.connect_midi(&n),
-                Some(None) => self.midi.disconnect(),
+                Some(Some(n)) => {
+                    self.connect_midi(&n);
+                    self.settings.controller = Some(n);
+                }
+                Some(None) => {
+                    self.midi.disconnect();
+                    self.settings.controller = Some(String::new());
+                }
                 None => {}
             }
             if ui.button("⟳").on_hover_text("Actualiser les périphériques").clicked() {
@@ -445,6 +683,9 @@ impl DjApp {
             }
             if ui.button("Raccourcis").clicked() {
                 self.help = !self.help;
+            }
+            if ui.button("Visuels").clicked() {
+                self.visuals.open = !self.visuals.open;
             }
         });
     }
@@ -481,6 +722,7 @@ impl DjApp {
         });
         if let Some((access, period_ms)) = choice {
             (self.config.access, self.config.period_ms) = (access, period_ms);
+            self.settings.audio.choose(&self.config);
             self.open_output();
         }
     }
@@ -499,7 +741,8 @@ impl DjApp {
                 ui.colored_label(DIM, text);
                 let cuts = s.xruns() + s.overruns();
                 let c = if cuts > 0 { RED } else { DIM };
-                ui.colored_label(c, format!("coupures : {cuts}"));
+                ui.colored_label(c, format!("coupures : {cuts}"))
+                    .on_hover_text("Détails dans journal.log, dans le dossier de la bibliothèque.");
                 if self.frame_time > 0.0 {
                     ui.colored_label(DIM, format!("{:.0} images/s", 1.0 / self.frame_time));
                 }
@@ -542,11 +785,28 @@ impl DjApp {
         self.seconds_visible = (self.seconds_visible * zoom).clamp(1.0, 60.0);
     }
 
-    pub fn show(&mut self, ui: &mut Ui) {
-        let ctx = ui.ctx().clone();
+    /// Tout ce qui ne dessine rien. Appelé avant chaque image, et aussi fenêtre réduite : le son doit
+    /// rester surveillé quand personne ne regarde.
+    fn tick(&mut self, ctx: &egui::Context) {
         self.reclaimer.collect();
         self.watch_output();
         self.handle_loader_events();
+        self.visuals.update(&self.shared);
+        if let Some(e) = self.visuals.incident() {
+            self.journal.log(e);
+        }
+        self.persist_cues();
+        self.run_trial(ctx);
+        self.persist_settings();
+        if std::mem::take(&mut self.out.failed) {
+            self.warn("Commande ignorée : le moteur audio ne tourne pas.");
+        }
+        // Au repos ou fenêtre réduite : 10 fois par seconde suffisent au MIDI et aux VU.
+        ctx.request_repaint_after(Duration::from_millis(100));
+    }
+
+    pub fn show(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
         self.handle_keys(&ctx);
         self.handle_drops(&ctx);
         let dt = ctx.input(|i| i.stable_dt).min(0.1);
@@ -603,11 +863,8 @@ impl DjApp {
             },
         );
 
-        self.persist_cues();
-        if std::mem::take(&mut self.out.failed) {
-            self.say("Commande ignorée : le moteur audio ne tourne pas.");
-        }
-        // Lecture : cadence de l'écran (vsync). Au repos : 10 images/s suffisent au MIDI et aux VU.
+        self.visuals.ui(&ctx, &self.shared);
+        // Lecture : cadence de l'écran (vsync).
         let live = DeckId::ALL.into_iter().any(|d| self.shared.deck(d).playing());
         self.frame_time = match (live, self.frame_time) {
             (false, _) => 0.0,
@@ -616,15 +873,38 @@ impl DjApp {
         };
         if live || self.decks.iter().any(|v| v.scratching) {
             ctx.request_repaint();
-        } else {
-            ctx.request_repaint_after(Duration::from_millis(100));
         }
     }
 }
 
 impl eframe::App for DjApp {
+    fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.tick(ctx);
+    }
+
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         self.show(ui);
+    }
+
+    fn on_exit(&mut self) {
+        // Plus personne pour lire un message d'erreur.
+        let _ = self.store.flush();
+        self.note_cuts();
+        self.journal.close();
+        // Sans cela, un pilote figé empêcherait l'application de se fermer.
+        self.idle = self.output.take().and_then(AudioOutput::stop);
+    }
+}
+
+/// Contrôleur à ouvrir au démarrage : celui choisi, sinon le seul branché. `saved` vide : aucun.
+fn midi_at_start(saved: Option<&str>, ports: &[String]) -> Option<String> {
+    match saved {
+        Some("") => None,
+        Some(s) if ports.iter().any(|p| p == s) => Some(s.to_owned()),
+        _ => match ports {
+            [only] => Some(only.clone()),
+            _ => None,
+        },
     }
 }
 
@@ -697,7 +977,7 @@ mod tests {
         fn with_audio(name: &str, audio: bool) -> Self {
             let dir = std::env::temp_dir().join(format!("rust-dj-ui-{}-{name}", std::process::id()));
             let ctx = egui::Context::default();
-            let opts = Options { audio, db: dir.join("l.db"), files: vec![] };
+            let opts = Options { audio, db: dir.join("l.db"), files: vec![], trial: None };
             let app = DjApp::new(&ctx, opts);
             Self { ctx, app, dir, time: 0.0 }
         }
@@ -712,7 +992,10 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let mut out = self.ctx.run_ui(input, |ui| self.app.show(ui));
+            let mut out = self.ctx.run_ui(input, |ui| {
+                self.app.tick(ui.ctx());
+                self.app.show(ui);
+            });
             out.textures_delta.clear(); // pas de GPU ici
             if let Some(e) = &mut self.app.idle {
                 e.process(&mut [0.0; 2 * 800], 2);
@@ -762,6 +1045,182 @@ mod tests {
 
         r.key(Key::H, true, false);
         assert!((r.deck(DeckId::B).bpm() - 120.0).abs() < 0.01, "SYNC sur A");
+    }
+
+    #[test]
+    fn choices_come_back_and_fallbacks_do_not_erase_them() {
+        let mut r = Rig::new("reglages");
+        let wanted = OutputConfig {
+            device: Some("carte de scène".into()),
+            access: Access::Exclusive,
+            period_ms: Some(3.0),
+        };
+        r.app.settings.audio.choose(&wanted);
+        r.app.settings.controller = Some("DDJ".into());
+        r.app.shared.params.set_curve(CrossfaderCurve::Linear);
+        r.app.shared.params.set_output_mode(OutputMode::SplitCue);
+        // Carte débranchée : repli automatique.
+        r.app.config = OutputConfig::default();
+        r.frame(vec![]);
+        eframe::App::on_exit(&mut r.app);
+
+        let ctx = egui::Context::default();
+        let opts = Options { audio: false, db: r.dir.join("l.db"), files: vec![], trial: None };
+        let again = DjApp::new(&ctx, opts);
+        assert_eq!(again.config.device, wanted.device);
+        assert_eq!((again.config.access, again.config.period_ms), (Access::Exclusive, Some(3.0)));
+        assert_eq!(again.settings, r.app.settings);
+        assert_eq!(again.shared.params.curve(), CrossfaderCurve::Linear);
+        assert_eq!(again.shared.params.output_mode(), OutputMode::SplitCue);
+    }
+
+    #[test]
+    fn incidents_reach_the_journal_but_hints_do_not() {
+        let mut r = Rig::new("journal");
+        let bad = r.dir.join("abime.mp3");
+        std::fs::write(&bad, b"pas du son").unwrap();
+        r.app.load(DeckId::A, bad);
+        for _ in 0..200 {
+            r.frame(vec![]);
+            std::thread::sleep(Duration::from_millis(5));
+            if r.app.notice.is_some() {
+                break;
+            }
+        }
+        r.app.say("un conseil");
+        eframe::App::on_exit(&mut r.app);
+        let t = std::fs::read_to_string(r.dir.join("journal.log")).unwrap();
+        assert!(t.contains("abime.mp3 : ") && !t.contains("un conseil"), "{t}");
+        assert!(t.trim_end().ends_with("Fermeture"));
+    }
+
+    #[test]
+    fn stall_needs_real_silence() {
+        let mut w = Watch::new();
+        assert!((0..100).all(|i| !w.stalled(i, 0.1)), "le son avance");
+        assert!(!w.stalled(99, 60.0), "interface figée une minute");
+        assert!((0..10).all(|_| !w.stalled(99, 0.1)));
+        assert!((0..20).any(|_| w.stalled(99, 0.1)));
+    }
+
+    #[test]
+    fn lost_engine_is_replaced_without_losing_the_set() {
+        let mut r = Rig::new("perdu");
+        r.load(DeckId::A, 1, 120.0);
+        r.load(DeckId::B, 2, 124.0);
+        r.app.shared.params.set(ParamId::Deck(DeckId::A, DeckParam::Tempo), 1.04);
+        r.app.out.send(DeckId::A, DeckCommand::Seek(480_000.0));
+        r.app.out.send(DeckId::A, DeckCommand::SetHotCue(2, Some(96_000.0)));
+        r.app.out.send(DeckId::A, DeckCommand::Play);
+        r.frame(vec![]);
+        r.frame(vec![]);
+        let at = r.deck(DeckId::A).position();
+
+        let mut ghost = r.app.idle.take().expect("moteur");
+        // Une piste chargée pendant la panne n'atteint jamais l'ancien moteur.
+        let late = dj_core::TrackBuffer::from_interleaved(3, 48_000, &vec![0.1; 96_000]);
+        r.app.decks[1].track = Some(Arc::clone(&late));
+        r.app.decks[1].saved_cues[0] = Some(4_800.0);
+        r.app.out.send(DeckId::B, DeckCommand::Load(late));
+        let engine = r.app.new_engine();
+        r.app.idle = Some(engine);
+        r.frame(vec![]);
+
+        let a = r.deck(DeckId::A);
+        assert!(a.playing() && a.hot_cue(2) == Some(96_000.0));
+        assert!((at..at + 2_000.0).contains(&a.position()), "{} après {at}", a.position());
+        assert!((a.bpm() - 124.8).abs() < 0.01, "grille et tempo repris");
+        assert_eq!((r.deck(DeckId::B).track_id(), r.deck(DeckId::B).hot_cue(0)), (3, Some(4_800.0)));
+
+        // L'ancien moteur se réveille : silence, et l'état affiché ne bouge pas.
+        let before = r.deck(DeckId::A).position();
+        let mut out = [1.0; 256];
+        ghost.process(&mut out, 2);
+        assert!(out.iter().all(|x| *x == 0.0) && r.deck(DeckId::A).position() == before);
+
+        // Les commandes passent par le nouveau moteur.
+        r.key(Key::S, true, false);
+        assert!(!r.deck(DeckId::A).playing());
+    }
+
+    /// Silencieux : `cargo test -p dj-ui -- --ignored`
+    #[test]
+    #[ignore = "exige une carte son"]
+    fn real_output_recovers_from_a_stall_and_a_lost_engine() {
+        let mut r = Rig::with_audio("panne", true);
+        r.app.shared.params.set(ParamId::MasterGain, 0.0);
+        r.load(DeckId::A, 1, 120.0);
+        r.app.out.send(DeckId::A, DeckCommand::Play);
+        let run = |r: &mut Rig, s: f32| {
+            let t = Instant::now();
+            while t.elapsed().as_secs_f32() < s {
+                r.frame(vec![]);
+                std::thread::sleep(Duration::from_millis(16));
+            }
+        };
+        run(&mut r, 0.5);
+        let at = r.deck(DeckId::A).position();
+        assert!(at > 0.0);
+        // Compteur détaché : pour l'application, plus aucun callback n'arrive.
+        r.app.output.as_mut().unwrap().stats = Arc::default();
+        run(&mut r, 5.0);
+        let o = r.app.output.as_ref().expect("sortie rouverte");
+        assert!(o.stats.callbacks() > 5 && r.deck(DeckId::A).position() > at);
+
+        // Flux jamais rendu : l'ancien moteur continue de tourner sur la vraie carte son.
+        std::mem::forget(r.app.output.take());
+        let at = r.deck(DeckId::A).position();
+        r.app.open_output();
+        run(&mut r, 1.0);
+        let moved = (r.deck(DeckId::A).position() - at) / 48_000.0;
+        assert!((0.5..1.5).contains(&moved), "un seul moteur avance : {moved} s");
+        assert!(r.deck(DeckId::A).playing());
+    }
+
+    #[test]
+    fn controller_at_start() {
+        let ports = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let two = ports(&["A", "B"]);
+        assert_eq!(midi_at_start(None, &two), None, "l'utilisateur choisit");
+        assert_eq!(midi_at_start(Some("B"), &two).as_deref(), Some("B"));
+        assert_eq!(midi_at_start(Some("C"), &two), None);
+        assert_eq!(midi_at_start(Some("C"), &ports(&["A"])).as_deref(), Some("A"));
+        assert_eq!(midi_at_start(Some(""), &ports(&["A"])), None, "« Aucun » est un choix");
+    }
+
+    /// Silencieux : `cargo test -p dj-ui -- --ignored`
+    #[test]
+    #[ignore = "exige une carte son"]
+    fn missing_saved_device_falls_back_to_the_default_one() {
+        let first = Rig::new("absente");
+        let text = "[audio]\ndevice = \"wasapi:absente\"\naccess = \"Exclusive\"\nperiod_ms = 3.0\n";
+        std::fs::write(first.dir.join("settings.toml"), text).unwrap();
+        let ctx = egui::Context::default();
+        let opts = Options { audio: true, db: first.dir.join("l.db"), files: vec![], trial: None };
+        let app = DjApp::new(&ctx, opts);
+        assert!(app.output.is_some() && app.config.device.is_none());
+        assert_eq!(app.settings.audio.device.as_deref(), Some("wasapi:absente"), "choix gardé");
+    }
+
+    #[test]
+    fn room_delay_waits_for_silence() {
+        let mut r = Rig::new("retard");
+        r.app.visuals.open = true;
+        r.load(DeckId::A, 1, 120.0);
+        // Retard laissé par des visuels arrêtés en pleine musique.
+        r.app.shared.params.set_master_delay(0.5);
+        r.key(Key::S, true, false);
+        r.key(Key::S, false, false);
+        r.frame(vec![]);
+        let playing = r.deck(DeckId::A).playing();
+        assert!(playing, "le deck doit jouer");
+        assert_eq!(r.app.shared.params.master_delay(), 0.5, "aucun saut pendant la lecture");
+        r.app.out.send(DeckId::A, DeckCommand::Pause);
+        r.frame(vec![]);
+        assert_eq!(r.app.shared.params.master_delay(), 0.5, "la fin du son doit sortir");
+        std::thread::sleep(Duration::from_millis(1300));
+        r.frame(vec![]);
+        assert_eq!(r.app.shared.params.master_delay(), 0.0);
     }
 
     #[test]

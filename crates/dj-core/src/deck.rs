@@ -115,6 +115,27 @@ impl Deck {
         self.track.replace(track)
     }
 
+    /// Reprend une piste là où un moteur perdu l'avait laissée, d'après son dernier état publié.
+    /// Une autre piste que la sienne est simplement chargée. HORS thread audio.
+    pub(crate) fn resume(&mut self, t: Arc<TrackBuffer>, grid: Option<BeatGrid>, s: &DeckState, tempo: f32) {
+        let same = t.id() == s.track_id();
+        self.track = Some(t);
+        self.grid = grid.filter(|g| g.is_valid());
+        self.tempo.snap(tempo);
+        if !same {
+            return;
+        }
+        let sane = |p: f64| if p.is_finite() { p.max(0.0) } else { 0.0 };
+        self.cue = sane(s.cue());
+        self.hot_cues = std::array::from_fn(|i| s.hot_cue(i));
+        self.lp = s.loop_range().map(|(start, end)| Loop { start, end, active: s.loop_active() });
+        // CUE tenu : le relâchement a pu se perdre avec le moteur. Ne pas partir en lecture.
+        let previewing = s.previewing.load(Ordering::Relaxed);
+        self.pos = if previewing { self.cue } else { sane(s.position()) };
+        self.playing = s.playing() && !previewing;
+        self.refresh_voice();
+    }
+
     pub fn has_track(&self) -> bool {
         self.track.is_some()
     }
@@ -449,9 +470,15 @@ impl Deck {
         self.hold
     }
 
+    /// Position en temps musicaux depuis le premier temps de la grille. NaN sans grille.
+    pub(crate) fn beat(&self) -> f64 {
+        self.grid.map_or(f64::NAN, |g| g.beat_at(self.pos))
+    }
+
     pub(crate) fn publish(&self, s: &DeckState, tempo: f32) {
         s.track_id.store(self.track.as_ref().map_or(0, |t| t.id()), Ordering::Relaxed);
         s.playing.store(self.playing, Ordering::Relaxed);
+        s.previewing.store(self.previewing, Ordering::Relaxed);
         s.position.store(self.pos);
         s.cue.store(self.cue);
         let l = self.lp.unwrap_or(Loop { start: 0.0, end: 0.0, active: false });

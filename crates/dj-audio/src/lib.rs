@@ -6,6 +6,8 @@
 pub mod decode;
 pub mod library;
 pub mod loader;
+#[cfg(windows)]
+pub mod monitor;
 pub mod output;
 pub mod stats;
 #[cfg(windows)]

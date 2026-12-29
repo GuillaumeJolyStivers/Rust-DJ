@@ -152,12 +152,21 @@ impl Renderer {
     }
 
     /// Calcule `frames` trames et les remet à `sink` par morceaux entrelacés successifs.
+    /// `latency` : temps avant que la première ne sorte de la carte son.
     ///
     /// THREAD AUDIO : ni allocation, ni verrou, ni E/S, ni panique.
-    pub(crate) fn render(&mut self, frames: usize, mut sink: impl FnMut(&[f32])) {
+    pub(crate) fn render(
+        &mut self,
+        frames: usize,
+        latency: Duration,
+        mut sink: impl FnMut(&[f32]),
+    ) {
         let now = Instant::now();
         if self.previous.is_none() {
             dj_core::rt::enable_flush_to_zero();
+        }
+        if let Some(e) = &self.lease.engine {
+            e.mark_playback(now, latency);
         }
         let mut left = frames * self.channels;
         while left > 0 {
@@ -232,15 +241,15 @@ impl AudioOutput {
         Err(AudioError::Unsupported)
     }
 
-    /// Arrête le flux et récupère le moteur.
+    /// Arrête le flux et récupère le moteur. `None` : le pilote n'a pas répondu en une seconde, le
+    /// moteur est perdu. Voir [`Engine::succeed`].
     pub fn stop(self) -> Option<Engine> {
         match &self.stream {
             Stream::Cpal(s) => _ = s.pause(),
             #[cfg(windows)]
             Stream::Wasapi(_) => {}
         }
-        drop(self.stream);
-        self.back.recv_timeout(Duration::from_secs(1)).ok()
+        release(self.stream, &self.back)
     }
 
     fn open(
@@ -291,6 +300,20 @@ impl AudioOutput {
     }
 }
 
+/// Détruit le flux sur un autre thread : cette destruction attend le pilote, parfois sans fin.
+fn release(stream: impl Send + 'static, back: &Receiver<Engine>) -> Option<Engine> {
+    let limit = Instant::now() + Duration::from_secs(1);
+    let (tx, done) = bounded::<()>(0);
+    // En cas d'échec du lancement, le flux est détruit ici même.
+    let _ = std::thread::Builder::new().name("dj-audio-fin".into()).spawn(move || {
+        drop(stream);
+        drop(tx);
+    });
+    // Attendre la fin complète : la sortie doit être libre avant d'en rouvrir une.
+    let _ = done.recv_deadline(limit);
+    back.recv_deadline(limit).ok()
+}
+
 #[cfg(windows)]
 fn device_name(id: Option<&str>) -> String {
     let host = cpal::default_host();
@@ -301,6 +324,8 @@ fn device_name(id: Option<&str>) -> String {
         .unwrap_or_default()
 }
 
+/// Au-delà, la latence annoncée par le pilote est jugée fausse.
+pub(crate) const MAX_LATENCY: Duration = Duration::from_millis(500);
 /// Trames calculées par passe ; les buffers plus longs sont découpés.
 const SCRATCH_FRAMES: usize = 1024;
 
@@ -317,9 +342,12 @@ fn build<T: SizedSample + FromSample<f32>>(
     let err_stats = Arc::clone(stats);
     let result = device.build_output_stream(
         config,
-        move |out: &mut [T], _: &cpal::OutputCallbackInfo| {
+        move |out: &mut [T], info: &cpal::OutputCallbackInfo| {
+            let t = info.timestamp();
+            // Certains pilotes donnent des heures absurdes : ne pas les croire aveuglément.
+            let latency = t.playback.duration_since(t.callback).min(MAX_LATENCY);
             let mut dst = out.iter_mut();
-            renderer.render(dst.len() / channels, |block| {
+            renderer.render(dst.len() / channels, latency, |block| {
                 for (o, s) in dst.by_ref().zip(block) {
                     *o = T::from_sample(*s);
                 }
@@ -341,4 +369,41 @@ fn build<T: SizedSample + FromSample<f32>>(
         lease.engine = back.recv_timeout(Duration::from_secs(1)).ok();
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Comme un flux : rend le moteur en étant détruit, quand le pilote le veut bien.
+    struct Fake {
+        _lease: EngineLease,
+        driver: Receiver<()>,
+    }
+    impl Drop for Fake {
+        fn drop(&mut self) {
+            let _ = self.driver.recv();
+        }
+    }
+
+    #[test]
+    fn stuck_driver_does_not_block_the_caller() {
+        let open = || {
+            let (tx, back) = bounded(1);
+            let (driver_tx, driver) = bounded(0);
+            let lease = EngineLease { engine: Some(Engine::new(48_000, 1).0), back: tx };
+            (Fake { _lease: lease, driver }, back, driver_tx)
+        };
+        let (s, back, driver) = open();
+        drop(driver);
+        let t = Instant::now();
+        assert!(release(s, &back).is_some() && t.elapsed() < Duration::from_millis(500));
+
+        let (s, back, driver) = open();
+        let t = Instant::now();
+        assert!(release(s, &back).is_none(), "moteur perdu");
+        assert!((0.9..2.0).contains(&t.elapsed().as_secs_f32()));
+        // Le pilote se réveille plus tard : plus personne n'attend, rien ne casse.
+        drop((back, driver));
+    }
 }

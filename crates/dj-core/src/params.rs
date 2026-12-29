@@ -145,6 +145,8 @@ pub struct Params {
     pfl: [AtomicBool; 2],
     curve: AtomicU8,
     output: AtomicU8,
+    /// Retard demandé pour le son de la salle, en secondes.
+    master_delay: AtomicF32,
 }
 
 impl Default for Params {
@@ -154,6 +156,7 @@ impl Default for Params {
             pfl: [AtomicBool::new(false), AtomicBool::new(false)],
             curve: AtomicU8::new(CrossfaderCurve::ConstantPower as u8),
             output: AtomicU8::new(OutputMode::Stereo as u8),
+            master_delay: AtomicF32::new(0.0),
         };
         use DeckParam::*;
         let globals = [
@@ -198,6 +201,16 @@ impl Params {
     }
     pub fn toggle_pfl(&self, d: DeckId) {
         self.pfl[d.index()].fetch_xor(true, Ordering::Relaxed);
+    }
+
+    /// Retard du son de la salle, en secondes. Le casque reste en direct.
+    pub fn master_delay(&self) -> f32 {
+        self.master_delay.load()
+    }
+    pub fn set_master_delay(&self, seconds: f32) {
+        if seconds.is_finite() {
+            self.master_delay.store(seconds.clamp(0.0, crate::dsp::MAX_DELAY_S));
+        }
     }
 
     pub fn curve(&self) -> CrossfaderCurve {

@@ -6,12 +6,13 @@
 //! - **Exclusif** : dialogue direct avec le pilote, souvent dès 3 ms. Les autres applications
 //!   perdent cette sortie tant que le flux est ouvert.
 
-use crate::output::{Access, AudioError, EngineLease, LatencyOption, OutputConfig, OutputInfo,
-    Renderer};
+use crate::output::{Access, AudioError, EngineLease, LatencyOption, MAX_LATENCY,
+    OutputConfig, OutputInfo, Renderer};
 use crate::stats::{StreamStats, StreamStatus};
 use crossbeam_channel::bounded;
 use std::sync::Arc;
 use std::thread::JoinHandle;
+use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::KernelStreaming::{KSDATAFORMAT_SUBTYPE_PCM, WAVE_FORMAT_EXTENSIBLE};
@@ -398,6 +399,8 @@ impl Opened {
         // SAFETY: voir `run`.
         unsafe {
             let freq = self.clock.GetFrequency()?.max(1);
+            // Part fixe annoncée par Windows. En exclusif, elle compte déjà le tampon.
+            let fixed = self.client.GetStreamLatency().unwrap_or(0).max(0) as f64 / HNS;
             loop {
                 let w = WaitForMultipleObjects(&handles, false, TIMEOUT_MS);
                 if w == WAIT_OBJECT_0 {
@@ -424,7 +427,14 @@ impl Opened {
                 let p = self.render.GetBuffer(n)?;
                 let out = std::slice::from_raw_parts_mut(p, n as usize * frame_bytes);
                 let mut at = 0;
-                r.render(n as usize, |s| {
+                // Ce tampon sortira après les trames déjà en attente.
+                let wait = if self.exclusive {
+                    self.buffer as f64 / self.sample_rate as f64
+                } else {
+                    (self.buffer - n) as f64 / self.sample_rate as f64 + fixed
+                };
+                let latency = Duration::from_secs_f64(wait).min(MAX_LATENCY);
+                r.render(n as usize, latency, |s| {
                     let end = at + s.len() * self.pcm.bytes();
                     self.pcm.write(s, &mut out[at..end]);
                     at = end;

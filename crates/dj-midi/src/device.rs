@@ -6,7 +6,7 @@ use crate::translate::Translator;
 use dj_core::Controller;
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -58,6 +58,11 @@ impl MidiHub {
             mappings: custom.into_iter().chain(Mapping::builtin()).collect(),
             connection: None,
         }
+    }
+
+    /// Après le remplacement d'un moteur perdu. La connexion en cours continue.
+    pub fn set_controller(&mut self, c: Controller) {
+        *self.controller.lock().unwrap_or_else(PoisonError::into_inner) = c;
     }
 
     pub fn ports() -> Result<Vec<String>, MidiError> {

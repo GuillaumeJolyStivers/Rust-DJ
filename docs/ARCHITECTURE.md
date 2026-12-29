@@ -24,12 +24,15 @@ crates/
     examples/rt_probe.rs      gigue et coupures sur la vraie carte son
     examples/wasapi_caps.rs   périodes acceptées par chaque sortie Windows
     examples/analyze.rs       BPM d'un fichier en ligne de commande
+  dj-visual/                   visuels wgpu et IA, dans un processus séparé (voir VISUELS.md)
   dj-midi/
     src/mapping.rs            format TOML et validation
     src/translate.rs, led.rs  MIDI vers commandes, état vers LED
     src/device.rs             ports
     mappings/                 mappings fournis
   dj-ui/src/                  application egui
+    settings.rs               réglages gardés, dans settings.toml
+    journal.rs                incidents, dans journal.log
 ```
 
 ## 2. Dépendances
@@ -113,8 +116,21 @@ L'ordre est garanti dans une file, pas entre un réglage et un événement.
   compté. Aucun `unwrap()`.
 - **Pas de clic** : chaque saut, pause ou boucle croise l'ancienne et la nouvelle tête sur 4 ms.
 - **Dénormaux désactivés** sur le thread audio, sinon les fins de filtre peuvent coûter très cher.
+- **Réglages gardés** : `settings.toml`, écrit par le thread UI une seconde après le dernier
+  changement et à la fermeture. Il contient les choix de l'utilisateur, jamais les replis automatiques.
+  Illisible, il est mis de côté (`settings.toml.bad`) et l'application démarre quand même.
 - **Changement de carte son** : cpal détruit le callback, mais le moteur est rendu à l'application
   avec pistes et positions.
+- **Moteur perdu** : si le pilote ne le rend pas en une seconde, `Engine::succeed` en construit un autre
+  d'après le dernier état publié : pistes, positions, cues, boucles, réglages. MIDI et visuels sont
+  rebranchés sans s'arrêter. L'ancien, s'il se réveille, ne produit que du silence et ne publie plus.
+- **Fenêtre réduite** : egui n'appelle plus `ui`. La surveillance du son, les chargements et la libération
+  des pistes sont donc dans `App::logic`, qui continue. Ne rien y dessiner.
+- **Journal** : `journal.log` note sorties ouvertes, coupures, pannes, erreurs de décodage et plantages de
+  tout thread. Le thread audio ne fait qu'incrémenter des compteurs, relevés chaque seconde par
+  l'interface ; un thread à part écrit. Deux fichiers de 1 Mo au plus.
+- **Son arrêté sans erreur** : sans callback pendant 3 s, l'application rouvre la même sortie, puis la
+  sortie par défaut si cela recommence dans les 30 s.
 
 Les pistes sont décodées entièrement en mémoire, par blocs utilisables aussitôt : lecture possible
 après quelques millisecondes, puis seek, boucles et scratch sans disque. Coût : environ 21 Mo par
@@ -129,10 +145,12 @@ minute à 44,1 kHz.
 | Zéro allocation | toutes les commandes sous allocateur espion | `cargo test -p dj-core --test no_alloc` |
 | Non-régression | mix scénarisé comparé à une empreinte RMS | `cargo test -p dj-core --test golden` |
 | Fichiers | WAV, MP3, FLAC, fichiers abîmés, cache, chargeur | `cargo test -p dj-audio` |
+| Visuels | kicks datés, latence cachée, paliers, garde-fou, WGSL, rendu sur GPU réel, plantage et relance du processus ; détails dans [VISUELS.md](VISUELS.md) | `cargo test -p dj-visual` |
 | MIDI | 14 bits, prise en main douce, trois codages de jog, LED | `cargo test -p dj-midi` |
 | Interface | clavier et souris simulés, sans fenêtre | `cargo test -p dj-ui` |
 | Changement de mode audio | menu, vraie carte son, silencieux | `cargo test -p dj-ui -- --ignored` |
 | Coût CPU | médiane, p99,9 et maximum selon le buffer | `cargo run --release -p dj-core --example engine_bench` |
+| Endurance | application entière, muette, avec visuels : coupures, mémoire, GPU | `pwsh scripts/endurance.ps1 -Minutes 240` |
 | Gigue, coupures | vraie carte son, silencieux, code de sortie 1 si incident | `cargo run --release -p dj-audio --example rt_probe -- 60 --exclusif --stress` |
 
 Tout vérifier sous Windows et Linux (WSL) à la fois : `pwsh scripts/check.ps1`. Dans WSL, il faut
@@ -170,7 +188,6 @@ sur la machine et la carte son visées.
 - Ces durées sont celles d'un buffer. WASAPI exclusif en enchaîne deux, puis s'ajoute le délai du
   convertisseur : la latence totale, bouton vers son, n'a pas été mesurée.
 - Pas d'ASIO : son SDK impose sa licence et une chaîne de compilation MSVC.
-- Le mode choisi n'est pas mémorisé d'un lancement à l'autre.
 
 **Son**
 - Pas de *key-lock* : changer le tempo change la hauteur, comme sur un vinyle.

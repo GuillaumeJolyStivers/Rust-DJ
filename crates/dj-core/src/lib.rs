@@ -27,7 +27,7 @@ pub mod track;
 
 pub use analysis::{BeatGrid, Waveform};
 pub use command::{Command, DeckCommand, HOT_CUES};
-pub use engine::{Controller, Engine, EngineHandles, QueueFull, Reclaimer};
+pub use engine::{Controller, Engine, EngineHandles, MasterTap, QueueFull, Reclaimer};
 pub use params::{CrossfaderCurve, DeckId, DeckParam, OutputMode, ParamId, Params};
-pub use shared::{DeckState, Shared};
+pub use shared::{DeckState, PlaybackClock, PlaybackMark, Shared};
 pub use track::{TrackBuffer, TrackWriter};

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/dj-core", "crates/dj-audio", "crates/dj-midi", "crates/dj-ui"]
+members = ["crates/dj-core", "crates/dj-audio", "crates/dj-midi", "crates/dj-visual", "crates/dj-ui"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ license = "MIT OR Apache-2.0"
 dj-core = { path = "crates/dj-core" }
 dj-audio = { path = "crates/dj-audio" }
 dj-midi = { path = "crates/dj-midi" }
+dj-visual = { path = "crates/dj-visual" }
 
 # Ring buffer SPSC wait-free, alloué une seule fois : le canal UI/MIDI -> audio.
 rtrb = "0.4"
@@ -27,6 +28,8 @@ midir = "0.11"
 # Mappings MIDI lisibles et éditables à la main.
 serde = { version = "1", features = ["derive"] }
 toml = "1"
+# Heure locale du journal.
+time = { version = "0.3", features = ["local-offset"] }
 # Canaux entre threads NON temps réel (chargement, analyse).
 crossbeam-channel = "0.5"
 # Erreurs typées dans les bibliothèques.

@@ -43,6 +43,8 @@ fn process_never_touches_the_allocator() {
     assert!(guarded(|| drop(std::hint::black_box(Box::new(1u64)))) >= 2, "l'espion fonctionne");
 
     let (mut e, mut h) = Engine::new(48_000, 1);
+    // Jamais lu : la file de l'analyseur se remplit puis déborde, ce qui ne doit rien changer.
+    let _tap = e.attach_tap();
     let mut out = vec![0.0; 2 * 512];
     let grid = BeatGrid { bpm: 120.0, first_beat: 0.0, sample_rate: 44_100 };
     use DeckCommand::*;
@@ -60,6 +62,7 @@ fn process_never_touches_the_allocator() {
                 h.controllers[0].send(d, c).expect("file pleine");
             }
         }
+        h.shared.params.set_master_delay((round % 3) as f32 * 0.4);
         h.shared.params.set(ParamId::Crossfader, (round as f32 * 0.7).sin());
         h.shared.params.set(ParamId::Deck(DeckId::A, DeckParam::Filter), (round as f32).cos());
         let hits = guarded(|| {

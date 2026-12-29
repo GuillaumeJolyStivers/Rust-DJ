@@ -307,3 +307,61 @@ fn invalid_parameters_are_ignored() {
     p.set(ParamId::MasterGain, 50.0);
     assert_eq!(p.get(ParamId::MasterGain), 1.0);
 }
+
+#[test]
+fn master_delay_spares_headphones_and_volume() {
+    let mut r = Rig::new();
+    let p = &r.h.shared.params;
+    p.set_output_mode(OutputMode::MasterAndCue);
+    p.set(ParamId::Crossfader, -1.0);
+    p.set_pfl(DeckId::A, true);
+    p.set_master_delay(0.5);
+    r.run_ch(4800, 4); // réglages et fondu du retard stabilisés
+    r.send(DeckId::A, DeckCommand::Load(sine(1, 440.0, 5.0)));
+    r.send(DeckId::A, DeckCommand::Play);
+    let out = r.run_ch(48_000, 4);
+    let first = |ch: usize| out.chunks(4).position(|f| f[ch].abs() > 0.05).expect("son absent");
+    let (room, phones) = (first(0), first(2));
+    assert!(phones < 200, "casque en direct : {phones}");
+    assert!((room - phones).abs_diff(24_000) < 20, "retard de {} trames", room - phones);
+    assert_eq!(r.h.shared.master_delay(), 0.5);
+
+    // Couper le volume agit tout de suite, malgré le son encore en attente.
+    r.h.shared.params.set(ParamId::MasterGain, 0.0);
+    r.run_ch(4800, 4);
+    assert!(r.run_ch(4800, 4).chunks(4).all(|f| f[0].abs() < 1e-3));
+}
+
+#[test]
+fn successor_takes_over_where_the_lost_engine_stopped() {
+    let mut r = Rig::new();
+    let tracks = [sine(1, 220.0, 20.0), sine(2, 330.0, 20.0)];
+    for (d, t) in DeckId::ALL.into_iter().zip(&tracks) {
+        r.send(d, DeckCommand::Load(Arc::clone(t)));
+        r.send(d, DeckCommand::SetBeatGrid { track_id: t.id(), grid: grid(120.0, 0.0) });
+        r.send(d, DeckCommand::Seek(96_000.0));
+    }
+    // A : boucle active en lecture. B : CUE tenu, 9 600 trames après son point.
+    r.send(DeckId::A, DeckCommand::LoopBeats(1.0));
+    r.send(DeckId::A, DeckCommand::Play);
+    r.run(64);
+    r.send(DeckId::B, DeckCommand::CuePress);
+    r.run(64);
+    r.send(DeckId::B, DeckCommand::CuePress);
+    r.run(9_600);
+    assert!(r.h.shared.deck(DeckId::B).playing());
+    let at = r.pos(DeckId::A);
+
+    let held = tracks.map(|t| Some((t, grid(120.0, 0.0))));
+    (r.engine, r.h) = Engine::succeed(&r.h.shared, 2, held);
+    let out = r.run(4_800);
+    let (a, b) = (r.h.shared.deck(DeckId::A), r.h.shared.deck(DeckId::B));
+    assert!(a.playing() && a.loop_active() && a.loop_range() == Some((96_000.0, 120_000.0)));
+    assert!((a.position() - at - 4_800.0).abs() < 2.0, "ni saut ni retard");
+    assert!(!b.playing() && b.position() == 96_000.0, "un CUE tenu ne part pas en lecture");
+    assert!(max_step(&out) < 0.03, "reprise sans clic : {}", max_step(&out));
+    assert!(rms(&out[4_800..]) > 0.1);
+    // Et la boucle tourne encore.
+    r.run(SR as usize);
+    assert!((96_000.0..120_000.0).contains(&r.pos(DeckId::A)));
+}
