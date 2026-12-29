@@ -46,7 +46,7 @@ jobs:
           $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Rust-DJ.lnk"
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6F0B8C52-3D1E-4C57-9B7A-2E4D5A91C0F3}_is1'
           $data = "$env:APPDATA\RustDJ"
-          function Install { $p = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru; if ($p.ExitCode) { throw "installation : $($p.ExitCode)" } }
+          function Install { $p = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=install.log' -Wait -PassThru; if ($p.ExitCode) { Get-Content install.log -Tail 40; throw "installation : $($p.ExitCode)" } }
           function Check($ok, $what) { if (-not $ok) { throw "ÉCHEC : $what" }; "ok : $what" }
           Install
           Check ((Get-FileHash "$app\rust-dj.exe").Hash -eq (Get-FileHash "rust-dj-$env:VERSION-windows-x64\rust-dj.exe").Hash) 'programme identique à celui publié'
@@ -61,6 +61,14 @@ jobs:
           Set-Content "$app\docs\ancien.md" 'reste'
           Install
           Check (-not (Test-Path "$app\docs\ancien.md")) 'mise à jour, anciens fichiers retirés'
+          Check ($p.WaitForExit(5000)) 'Rust-DJ ouvert, fermé par la mise à jour'
+          # Désinstaller pendant qu'il tourne : refusé, sans rien abîmer.
+          Get-Process rust-dj -ErrorAction SilentlyContinue | Stop-Process -Force
+          $p = Start-Process "$app\rust-dj.exe" -PassThru
+          Start-Sleep 5
+          Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
+          Start-Sleep 3
+          Check ((Test-Path "$app\rust-dj.exe") -and (Test-Path "$app\docs\PLAN.md") -and (Test-Path $key)) 'désinstallation refusée tant que Rust-DJ tourne'
           Get-Process rust-dj -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep 2
           Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait

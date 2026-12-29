@@ -22,10 +22,16 @@ UninstallDisplayIcon={app}\rust-dj.ico
 WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
+; Mise à jour pendant que Rust-DJ tourne : une page propose de le fermer. Sans `force`, cela échoue.
+CloseApplications=force
 
 [Languages]
 Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
+
+[CustomMessages]
+fr.StillRunning=Fermez Rust-DJ, puis recommencez.
+en.StillRunning=Close Rust-DJ, then try again.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
@@ -46,3 +52,26 @@ Name: "{autodesktop}\Rust-DJ"; Filename: "{app}\rust-dj.exe"; IconFilename: "{ap
 ; Bibliothèque, réglages et cues sont dans %APPDATA%\RustDJ : la désinstallation n'y touche pas.
 [Run]
 Filename: "{app}\rust-dj.exe"; Description: "{cm:LaunchProgram,Rust-DJ}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+// Windows refuse d'ouvrir en écriture un programme qui tourne.
+function Running: Boolean;
+var
+  F: TFileStream;
+begin
+  Result := False;
+  if FileExists(ExpandConstant('{app}\rust-dj.exe')) then
+    try
+      F := TFileStream.Create(ExpandConstant('{app}\rust-dj.exe'), fmOpenReadWrite);
+      F.Free;
+    except
+      Result := True;
+    end;
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  Result := True;
+  while Result and Running do
+    Result := SuppressibleMsgBox(CustomMessage('StillRunning'), mbError, MB_RETRYCANCEL, IDCANCEL) = IDRETRY;
+end;
