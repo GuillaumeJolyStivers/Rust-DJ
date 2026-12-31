@@ -9,10 +9,11 @@ use std::any::Any;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Réécoute de la sortie audio.
+/// Son capté : réécoute de la sortie audio, ou source externe.
 pub struct Monitor {
     pub sample_rate: u32,
-    /// Heure de sortie du premier échantillon, dans l'horloge du moteur, et deux premiers canaux.
+    /// Heure du premier échantillon, dans l'horloge du moteur, et deux premiers canaux. Bloc vide :
+    /// appareil perdu.
     pub blocks: Receiver<(f64, Vec<[f32; 2]>)>,
     /// Ce qui maintient la réécoute ouverte.
     pub keep: Box<dyn Any + Send>,
@@ -118,7 +119,7 @@ impl LatencyProbe {
             self.delay = delay;
             self.heard.clear();
         }
-        for (at, frames) in monitor.blocks.try_iter() {
+        for (at, frames) in monitor.blocks.try_iter().filter(|b| !b.1.is_empty()) {
             let expected = self.heard_at + self.heard.len() as f64 / sr;
             if self.heard.is_empty() || (at - expected).abs() > 0.003 {
                 self.heard.clear();

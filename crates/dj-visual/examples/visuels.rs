@@ -16,6 +16,7 @@
 //!   --etrangler         avec --mesure : surcharge le GPU, pour voir agir le garde-fou
 //!   --synchro SECONDES  comme en vrai, dans deux processus : réécoute le son sortant (très faible)
 //!                       et compare avec les images. Windows seulement.
+//!   --externe           les visuels écoutent la sortie de Windows, comme un son d'un autre logiciel
 //!   --rapide            mode à faible latence, partagé ou sinon exclusif (Windows)
 //!   --sans-fenetre      avec --synchro : n'ouvre pas de fenêtre
 //!   --panne GENRE       avec --synchro : provoque un `plantage` ou un `blocage` à mi-parcours
@@ -55,6 +56,7 @@ struct Options {
     sync: Option<f32>,
     windowless: bool,
     fast: bool,
+    external: bool,
     height: u32,
     benchmark: bool,
     failure: Option<Command>,
@@ -90,6 +92,7 @@ fn options() -> Res<Options> {
             "--retard" => o.delay = value()?.parse()?,
             "--synchro" => o.sync = Some(value()?.parse()?),
             "--sans-fenetre" => o.windowless = true,
+            "--externe" => o.external = true,
             "--rapide" => o.fast = true,
             "--hauteur" => o.height = value()?.parse()?,
             "--benchmark" => o.benchmark = true,
@@ -255,7 +258,7 @@ fn show(o: &Options) -> Res<()> {
     let epoch = h.shared.clock.epoch();
     #[cfg(windows)]
     host.set_monitor(Arc::new(move || {
-        let m = dj_audio::monitor::OutputMonitor::open(None, epoch).ok()?;
+        let m = dj_audio::Capture::output(None, epoch).ok()?;
         let (sample_rate, blocks) = (m.sample_rate, m.blocks.clone());
         Some(dj_visual::latency::Monitor {
             sample_rate,
@@ -269,6 +272,26 @@ fn show(o: &Options) -> Res<()> {
             .map_err(|e| println!("Pas de réécoute : {e}"))
             .ok()
     });
+    #[cfg(windows)]
+    if o.external {
+        host.set_source(Some(Arc::new(move || {
+            let m = dj_audio::Capture::output(None, epoch).map_err(|e| e.to_string())?;
+            let (tx, blocks) = crossbeam_channel::unbounded();
+            let (sample_rate, live) = (m.sample_rate, m.blocks.clone());
+            // Annuler l'atténuation de l'essai, sous le plancher de bruit d'une vraie source.
+            std::thread::spawn(move || {
+                live.iter().all(|(at, mut frames)| {
+                    frames.iter_mut().flatten().for_each(|s| *s /= PROBE_GAIN);
+                    tx.send((at, frames)).is_ok()
+                })
+            });
+            Ok(dj_visual::latency::Monitor {
+                sample_rate,
+                blocks,
+                keep: Box::new(m),
+            })
+        })));
+    }
     host.start();
     if let Some(profile) = o.profile {
         host.set_quality(Quality {
@@ -350,6 +373,9 @@ fn show(o: &Options) -> Res<()> {
     if let Some(probe) = probe {
         report(&probe.kicks(), &seen);
     }
+    if o.external {
+        println!("Source externe    : {:?}", host.status().input);
+    }
     match host.status().extra_latency {
         Some(s) => println!("Latence cachée    : {:.1} ms, corrigée", s * 1e3),
         None => println!("Latence cachée    : non mesurée"),
@@ -414,13 +440,13 @@ fn report(sound: &[f64], images: &[(f64, f64)]) {
 /// Kicks repérés dans la réécoute de la sortie par défaut.
 struct Loopback {
     #[cfg(windows)]
-    monitor: dj_audio::monitor::OutputMonitor,
+    monitor: dj_audio::Capture,
 }
 
 #[cfg(windows)]
 impl Loopback {
     fn start(epoch: Instant) -> Res<Self> {
-        let mut monitor = dj_audio::monitor::OutputMonitor::open(None, epoch)?;
+        let mut monitor = dj_audio::Capture::output(None, epoch)?;
         // File assez longue pour tout garder jusqu'à la fin.
         let (tx, all) = crossbeam_channel::unbounded();
         let live = std::mem::replace(&mut monitor.blocks, all);

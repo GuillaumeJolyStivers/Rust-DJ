@@ -20,6 +20,23 @@ sont gardés. Au démarrage, le choix n'est repris que si le test l'a trouvé fl
 après un changement de carte graphique ou de pilote, refaire le test. « Recalibrer » revient au choix
 automatique.
 
+### Suivre un autre son que Rust-DJ
+
+« Son suivi par les visuels » propose, en plus de Rust-DJ :
+
+- **Son joué par** une sortie, quel que soit le logiciel (Windows seulement). Pour une platine à carte son
+  intégrée, choisir sa sortie. Un logiciel réglé en ASIO ou en mode exclusif échappe à Windows : le passer
+  en WASAPI partagé ;
+- **Entrée** : ligne ou micro d'une carte son, par exemple la sortie d'une platine reliée par câble.
+
+Le choix est gardé. Débranchée, la source est réessayée toutes les deux secondes, et retrouvée par son nom sur
+une autre prise USB.
+
+Ce son est déjà audible quand il arrive : les mesures sont donc datées 60 ms plus tard (`external.rs`), et
+l'image suit d'autant. Le retard de salle ne sert plus à rien, et l'IA n'a plus d'avance : ses images sont en
+retard. Le tempo est cherché dans la régularité des kicks sur 10 s, entre 85 et 170 BPM (`tempo.rs`). Une
+fois trouvé, il **prédit** les temps : rotation et anneaux restent calés malgré le retard.
+
 Sans l'application :
 
 ```
@@ -34,6 +51,8 @@ Les autres options sont décrites en tête de `crates/dj-visual/examples/visuels
 crates/dj-visual/
 ├── src/audio_bridge.rs     file SPSC → analyse (FFT, bandes, kicks, phase) → mesures datées
 ├── src/latency.rs          latence cachée de la carte son
+├── src/external.rs         son venu d'ailleurs que de Rust-DJ
+├── src/tempo.rs            tempo d'un son écouté en direct
 ├── src/host.rs             côté application : lance, surveille et relance le processus
 ├── src/ipc.rs              messages entre les deux processus
 ├── src/child.rs            processus des visuels : fenêtre et boucle d'affichage
@@ -266,6 +285,9 @@ RTX 4060 Ti 16 Go, i9-11900, Windows 11, modèle d'essai, ONNX Runtime 1.24.4 av
   confondus, a duré 0,85 ms sur les 10 ms disponibles.
 - **Synchro**, son réécouté à la sortie de Windows, retard de 500 ms, IA active : heure prévue à
   +2,7 ms du son, image à +7,4 ms (médianes ; une image dure 16,7 ms). Retard nul : +4,1 et +5,1 ms.
+- **Source externe**, sortie de Windows réécoutée, IA active, sans fenêtre : kicks datés à -0,7 ms du son, image
+  à +68 ms (médianes). Tempo trouvé à moins d'un BPM près, y compris sur un son très faible joué par un
+  autre programme.
 - **Pannes** : plantage et blocage provoqués pendant la lecture, en partagé et en exclusif 3 ms.
   Aucune coupure audio.
 - **Benchmark** (15 s) : tous les paliers à 60 images/s ou plus. Retards conseillés : Max 200 ms, Ultra
@@ -285,6 +307,9 @@ RTX 4060 Ti 16 Go, i9-11900, Windows 11, modèle d'essai, ONNX Runtime 1.24.4 av
 - **Non essayé** : macOS et CoreML, Snapdragon et QNN, AMD, TensorRT, CUDA, cartes de 6 à 8 Go,
   portable sur batterie. Le code existe, mais rien ne prouve qu'il marche.
 - **Intel** : les visuels s'ouvrent sur un PC, sans mesure de cadence ni de synchro.
+- **Source externe** : essayée sur une seule sortie Realtek, avec des pistes au kick régulier. Ni platine USB, ni
+  entrée, ni vraie musique variée. Un tempo hors de 85 à 170 BPM est lu au double ou à la moitié, et la
+  mesure (premier temps) n'est pas connue.
 - Aucun vrai modèle de style n'a été essayé : la vitesse est représentative, pas l'esthétique.
 - La latence de l'écran est estimée (1,5 balayage), pas mesurée : aucune caméra n'a filmé l'écran.
   Régler « Avance de l'image » à l'œil avec un projecteur.

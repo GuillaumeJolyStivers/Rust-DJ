@@ -35,7 +35,8 @@ Un compilateur C est nécessaire partout, pour SQLite.
 Le bouton **Raccourcis** liste les touches. Elles sont au même endroit en AZERTY et en QWERTY.
 
 Le bouton **Visuels** lance des images synchronisées sur la musique, dans un processus séparé : si elles
-plantent, le son continue. Détails dans [VISUELS.md](docs/VISUELS.md).
+plantent, le son continue. Elles peuvent aussi suivre un son venu d'ailleurs : autre logiciel ou platine,
+sous Windows, et entrée de carte son partout. Détails dans [VISUELS.md](docs/VISUELS.md).
 
 ## Organisation
 

@@ -93,15 +93,16 @@ pub struct OutputInfo {
     pub channels: usize,
 }
 
+impl OutputDevice {
+    pub(crate) fn of(d: &cpal::Device) -> Option<Self> {
+        Some(Self { id: d.id().ok()?.to_string(), name: d.description().ok()?.name().to_owned() })
+    }
+}
+
 pub fn list_devices() -> Result<Vec<OutputDevice>, AudioError> {
     Ok(cpal::default_host()
         .output_devices()?
-        .filter_map(|d| {
-            Some(OutputDevice {
-                id: d.id().ok()?.to_string(),
-                name: d.description().ok()?.name().to_owned(),
-            })
-        })
+        .filter_map(|d| OutputDevice::of(&d))
         .collect())
 }
 

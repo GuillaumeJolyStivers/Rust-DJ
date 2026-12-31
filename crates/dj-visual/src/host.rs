@@ -5,6 +5,7 @@
 
 use crate::audio_bridge::Analysis;
 use crate::benchmark::Report;
+use crate::external::{InputState, OpenSource};
 use crate::ipc::{Alive, Command, FromChild, ToChild};
 use crate::latency::OpenMonitor;
 use crate::quality_manager::Quality;
@@ -87,6 +88,8 @@ pub struct HostStatus {
     pub safe_mode: bool,
     /// Latence de la carte son mesurée en plus de celle qu'elle annonce, en secondes.
     pub extra_latency: Option<f64>,
+    /// État de la source externe. `None` : les visuels suivent Rust-DJ.
+    pub input: Option<InputState>,
     /// Derniers éclairs de kick : (entendu, visible), en secondes.
     pub kicks: VecDeque<(f64, f64)>,
 }
@@ -110,6 +113,8 @@ struct Control {
     status: Mutex<HostStatus>,
     /// Prise d'un nouveau moteur, à adopter en marche.
     next_tap: Mutex<Option<MasterTap>>,
+    /// Nouvelle source à écouter, `Some(None)` pour revenir au moteur.
+    next_source: Mutex<Option<Option<OpenSource>>>,
 }
 
 impl Control {
@@ -119,6 +124,12 @@ impl Control {
 
     fn next_tap(&self) -> MutexGuard<'_, Option<MasterTap>> {
         self.next_tap.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn next_source(&self) -> MutexGuard<'_, Option<Option<OpenSource>>> {
+        self.next_source
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -133,6 +144,7 @@ pub struct VisualHost {
     commands: Option<Sender<Command>>,
     advance: f32,
     monitor: Option<OpenMonitor>,
+    source: Option<OpenSource>,
 }
 
 impl VisualHost {
@@ -146,12 +158,19 @@ impl VisualHost {
             commands: None,
             advance: 0.0,
             monitor: None,
+            source: None,
         }
     }
 
     /// Fournit une réécoute de la sortie, pour mesurer sa latence réelle. Avant [`Self::start`].
     pub fn set_monitor(&mut self, open: OpenMonitor) {
         self.monitor = Some(open);
+    }
+
+    /// Fait suivre aux visuels un autre son que celui de Rust-DJ, même en marche. `None` : Rust-DJ.
+    pub fn set_source(&mut self, source: Option<OpenSource>) {
+        self.source = source.clone();
+        *self.control.next_source() = Some(source);
     }
 
     /// Branche les visuels sur le successeur d'un moteur perdu, sans les arrêter.
@@ -174,7 +193,8 @@ impl VisualHost {
         self.control = Arc::default();
         self.control.status().state = State::Starting;
         let (config, control) = (self.config.clone(), Arc::clone(&self.control));
-        let analysis = Analysis::new(tap, Arc::clone(&self.shared), self.monitor.clone());
+        let mut analysis = Analysis::new(tap, Arc::clone(&self.shared), self.monitor.clone());
+        analysis.set_source(self.source.clone());
         let run = move || supervise(analysis, &config, &control, &rx);
         match std::thread::Builder::new()
             .name("dj-visuels".into())
@@ -394,8 +414,16 @@ impl Link {
             if let Some(tap) = control.next_tap().take() {
                 analysis.set_tap(tap);
             }
+            if let Some(source) = control.next_source().take() {
+                analysis.set_source(source);
+                control.status().kicks.clear();
+            }
             analysis.poll(|f| self.send(ToChild::Features(Box::new(*f))));
-            control.status().extra_latency = analysis.extra_latency();
+            {
+                let mut s = control.status();
+                s.extra_latency = analysis.extra_latency();
+                s.input = analysis.input().cloned();
+            }
             for c in commands.try_iter() {
                 match c {
                     Command::Advance(a) => wishes.advance = a,
@@ -423,7 +451,7 @@ impl Link {
                         if s.kicks.len() == 32 {
                             s.kicks.pop_front();
                         }
-                        s.kicks.push_back((heard, shown));
+                        s.kicks.push_back((heard - analysis.lag(), shown));
                     }
                     FromChild::Error(e) => error = Some(e),
                 }

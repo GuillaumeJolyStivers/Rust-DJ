@@ -10,6 +10,7 @@
 //! Chaque mesure porte l'heure à laquelle ce son sera **entendu** : latence de la carte son et
 //! retard de salle compris. C'est ce qui permet d'afficher la bonne image au bon moment.
 
+use crate::external::{External, InputState, LAG_S, OpenSource};
 use crate::latency::{LatencyProbe, OpenMonitor};
 use bytemuck::{Pod, Zeroable};
 use dj_core::dsp::crossfade_gains;
@@ -238,6 +239,8 @@ pub struct Analysis {
     origin: Option<f64>,
     jumps: u32,
     probe: LatencyProbe,
+    /// Écoutée à la place du moteur.
+    external: Option<External>,
 }
 
 impl Analysis {
@@ -255,12 +258,31 @@ impl Analysis {
             origin: None,
             jumps: 0,
             probe: LatencyProbe::new(monitor),
+            external: None,
         }
     }
 
     /// Latence mesurée en plus de celle annoncée, en secondes.
     pub fn extra_latency(&self) -> Option<f64> {
-        self.probe.result()
+        self.probe.result().filter(|_| self.external.is_none())
+    }
+
+    /// Écoute une autre source que le moteur, ou de nouveau le moteur avec `None`.
+    pub fn set_source(&mut self, source: Option<OpenSource>) {
+        self.external = source.map(External::new);
+        self.analyzer.pending.clear();
+        (self.origin, self.mark, self.jumps) = (None, None, 0);
+        self.probe.restart();
+    }
+
+    /// État de la source externe, s'il y en a une.
+    pub fn input(&self) -> Option<&InputState> {
+        self.external.as_ref().map(External::state)
+    }
+
+    /// Retard des mesures sur le son entendu, en secondes.
+    pub fn lag(&self) -> f64 {
+        self.external.as_ref().map_or(0.0, |_| LAG_S)
     }
 
     pub fn shared(&self) -> &Arc<Shared> {
@@ -283,6 +305,9 @@ impl Analysis {
 
     /// Analyse le son arrivé depuis le dernier appel. À appeler plusieurs fois par bloc audio.
     pub fn poll(&mut self, mut out: impl FnMut(&AudioFeatures)) {
+        if let Some(x) = &mut self.external {
+            return x.poll(self.shared.clock.now(), out);
+        }
         if self.shared.sample_rate() != self.rate {
             self.rate = self.shared.sample_rate();
             let f = self.analyzer.f;

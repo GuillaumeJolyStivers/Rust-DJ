@@ -43,6 +43,17 @@ pub struct Visuals {
     pub advance_ms: f32,
     /// Absent : choix automatique.
     pub quality: Option<Quality>,
+    /// Son suivi à la place de celui de Rust-DJ.
+    pub source: Option<Source>,
+}
+
+/// Une sortie écoutée, ou une entrée. Le nom sert à la retrouver sur une autre prise USB.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Source {
+    /// Vrai : ce que joue cette sortie, quel que soit le logiciel. Faux : une entrée.
+    pub output: bool,
+    pub id: String,
+    pub name: String,
 }
 
 // Les types d'origine n'ont pas à connaître ce fichier : `dj-core` reste sans serde.
@@ -86,7 +97,7 @@ impl Default for Audio {
 
 impl Default for Visuals {
     fn default() -> Self {
-        Self { delay_ms: 500.0, advance_ms: 0.0, quality: None }
+        Self { delay_ms: 500.0, advance_ms: 0.0, quality: None, source: None }
     }
 }
 
@@ -228,6 +239,11 @@ mod tests {
                 delay_ms: 160.0,
                 advance_ms: -35.0,
                 quality: Some(Quality { profile: Profile::Max, height: 2160 }),
+                source: Some(Source {
+                    output: true,
+                    id: "wasapi:{0.0.1}".into(),
+                    name: "Haut-parleurs (DJControl)".into(),
+                }),
             },
         }
     }

@@ -17,6 +17,7 @@ crates/
     tests/                    moteur, zéro allocation, non-régression
     examples/engine_bench.rs  coût CPU sans carte son
   dj-audio/
+    src/capture.rs            son d'une entrée ou, sous Windows, d'une sortie (pour les visuels)
     src/output.rs, stats.rs   ouverture des flux (cpal), mesures prises dans le callback
     src/wasapi.rs             Windows faible latence : partagé rapide et exclusif
     src/decode.rs, loader.rs  décodage progressif, threads de travail

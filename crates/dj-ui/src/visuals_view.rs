@@ -1,10 +1,11 @@
 //! Fenêtre de réglage des visuels. L'affichage lui-même vit dans un autre processus.
 
-use crate::settings::Visuals;
+use crate::settings::{Source, Visuals};
 use crate::widgets::{DIM, RED, YELLOW};
+use dj_audio::{AudioError, Capture};
 use dj_core::{DeckId, MasterTap, OutputMode, Shared};
 use dj_visual::benchmark::{Report, Verdict, label};
-use dj_visual::{HostConfig, Quality, State, VisualHost};
+use dj_visual::{HostConfig, InputState, OpenSource, Quality, State, VisualHost};
 use eframe::egui::{self, RichText, Slider, Ui};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -31,6 +32,11 @@ pub struct VisualsView {
     quality: Option<Quality>,
     /// Visuels lancés, choix pas encore redonné : il faut d'abord les résultats du test.
     restore: bool,
+    source: Option<Source>,
+    /// Sources proposées, relues à chaque ouverture de la liste.
+    sources: Vec<Source>,
+    listing: bool,
+    epoch: Instant,
     /// Pannes déjà signalées par [`Self::incident`].
     crashes: u32,
     failed: bool,
@@ -45,6 +51,7 @@ impl VisualsView {
         };
         if let Some(h) = &mut host {
             h.set_advance(saved.advance_ms / 1000.0);
+            h.set_source(saved.source.as_ref().map(|s| opener(s, shared.clock.epoch())));
         }
         Self {
             open: false,
@@ -58,6 +65,10 @@ impl VisualsView {
             report: None,
             testing: false,
             quality: saved.quality,
+            source: saved.source,
+            sources: Vec::new(),
+            listing: false,
+            epoch: shared.clock.epoch(),
             restore: false,
             crashes: 0,
             failed: false,
@@ -78,13 +89,21 @@ impl VisualsView {
     /// État en une ligne, pour le journal.
     pub fn summary(&self) -> String {
         match self.host.as_ref().map(VisualHost::status) {
-            Some(s) => match s.alive {
-                Some(a) => format!(
-                    "visuels {:.0} images/s, IA en retard de {:.0} ms, {} panne(s)",
-                    a.fps, a.ai_lag_ms, s.crashes
-                ),
-                None => format!("visuels {:?}, {} panne(s)", s.state, s.crashes),
-            },
+            Some(s) => {
+                let input = match s.input {
+                    Some(InputState::Playing { bpm }) => format!(", source externe à {bpm:.0} BPM"),
+                    Some(InputState::Silent) => ", source externe muette".into(),
+                    Some(InputState::Missing(e)) => format!(", source externe absente ({e})"),
+                    Some(InputState::Opening) | None => String::new(),
+                };
+                match s.alive {
+                    Some(a) => format!(
+                        "visuels {:.0} images/s, IA en retard de {:.0} ms, {} panne(s){input}",
+                        a.fps, a.ai_lag_ms, s.crashes
+                    ),
+                    None => format!("visuels {:?}, {} panne(s){input}", s.state, s.crashes),
+                }
+            }
             None => "visuels indisponibles".into(),
         }
     }
@@ -112,7 +131,12 @@ impl VisualsView {
     }
 
     pub fn settings(&self) -> Visuals {
-        Visuals { delay_ms: self.delay_ms, advance_ms: self.advance_ms, quality: self.quality }
+        Visuals {
+            delay_ms: self.delay_ms,
+            advance_ms: self.advance_ms,
+            quality: self.quality,
+            source: self.source.clone(),
+        }
     }
 
     pub fn set_device(&self, id: Option<String>) {
@@ -125,7 +149,9 @@ impl VisualsView {
             self.last_sound = Instant::now();
         }
         let active = self.host.as_mut().is_some_and(VisualHost::active);
-        self.wanted_s = if active { self.delay_ms / 1000.0 } else { 0.0 };
+        // Retarder Rust-DJ ne donnerait aucune avance sur un son qui vient d'ailleurs.
+        let ours = active && self.source.is_none();
+        self.wanted_s = if ours { self.delay_ms / 1000.0 } else { 0.0 };
         if self.restore
             && let (Some(host), Some(q)) = (&self.host, self.quality)
         {
@@ -163,6 +189,7 @@ impl VisualsView {
         if let Some(e) = &self.error {
             ui.colored_label(RED, format!("Visuels indisponibles : {e}"));
         }
+        self.source_ui(ui);
         let pending = self.pending(shared);
         let Some(host) = &mut self.host else { return };
         let active = host.active();
@@ -220,11 +247,19 @@ impl VisualsView {
             }
         }
         ui.separator();
-        ui.label("Retard du son de la salle");
-        // N'agir qu'au relâchement : chaque changement fait sauter le son.
-        let mut delay = self.delay_ms;
-        ui.add(Slider::new(&mut delay, 0.0..=1000.0).step_by(10.0).suffix(" ms"));
-        self.delay_ms = delay;
+        if self.source.is_none() {
+            ui.label("Retard du son de la salle");
+            // N'agir qu'au relâchement : chaque changement fait sauter le son.
+            let mut delay = self.delay_ms;
+            ui.add(Slider::new(&mut delay, 0.0..=1000.0).step_by(10.0).suffix(" ms"));
+            self.delay_ms = delay;
+        } else {
+            ui.colored_label(
+                DIM,
+                "Ce son est déjà joué quand il arrive ici : l'image le suit de peu, et les images d'IA d'un \
+                 peu plus.",
+            );
+        }
         if pending {
             ui.horizontal(|ui| {
                 ui.colored_label(YELLOW, "Changera au prochain silence.");
@@ -266,7 +301,7 @@ impl VisualsView {
         if let Some(ms) = s.sync_error_ms().filter(|_| active) {
             ui.label(format!("Écart entre image et son : {ms:+.0} ms"));
         }
-        if active {
+        if active && self.source.is_none() {
             ui.colored_label(DIM, match s.extra_latency {
                 Some(l) => format!("Latence cachée de la carte son : {:.0} ms, corrigée", l * 1e3),
                 None if cfg!(windows) => "Latence de la carte son : pas encore mesurée".into(),
@@ -286,6 +321,92 @@ impl VisualsView {
         }
         ui.colored_label(DIM, "Dans la fenêtre des visuels : F plein écran, Échap quitter.");
     }
+}
+
+impl VisualsView {
+    fn source_ui(&mut self, ui: &mut Ui) {
+        let label = |s: &Source| match s.output {
+            true => format!("Son joué par : {}", s.name),
+            false => format!("Entrée : {}", s.name),
+        };
+        let mut choice = self.source.clone();
+        ui.label("Son suivi par les visuels");
+        let shown = choice.as_ref().map_or("Rust-DJ".into(), label);
+        let list = egui::ComboBox::from_id_salt("source").width(350.0).selected_text(shown).show_ui(ui, |ui| {
+            if !self.listing {
+                self.sources = sources();
+            }
+            ui.selectable_value(&mut choice, None, "Rust-DJ");
+            for s in &self.sources {
+                ui.selectable_value(&mut choice, Some(s.clone()), label(s));
+            }
+        });
+        self.listing = list.inner.is_some();
+        if choice != self.source {
+            self.source = choice;
+            if let Some(h) = &mut self.host {
+                h.set_source(self.source.as_ref().map(|s| opener(s, self.epoch)));
+            }
+        }
+        let (Some(source), Some(host)) = (&self.source, &mut self.host) else { return };
+        if !host.active() {
+            return;
+        }
+        match host.status().input {
+            Some(InputState::Playing { bpm }) if bpm > 0.0 => {
+                ui.label(format!("Son reçu, {bpm:.0} BPM"));
+            }
+            Some(InputState::Playing { .. }) => {
+                ui.label("Son reçu, recherche du tempo…");
+            }
+            Some(InputState::Silent) if source.output => {
+                ui.colored_label(YELLOW, "Rien n'arrive.").on_hover_text(
+                    "Si un logiciel joue en ASIO ou en mode exclusif, Windows ne voit pas passer son son : \
+                     choisissez-y WASAPI en mode partagé.",
+                );
+            }
+            Some(InputState::Silent) => {
+                ui.colored_label(YELLOW, "Rien n'arrive.");
+            }
+            Some(InputState::Missing(e)) => {
+                ui.colored_label(RED, format!("Source indisponible : {e}. Nouvel essai en cours."));
+            }
+            Some(InputState::Opening) | None => {}
+        }
+    }
+}
+
+/// Sorties que Windows laisse écouter, puis entrées.
+fn sources() -> Vec<Source> {
+    let outputs = if cfg!(windows) { dj_audio::list_devices() } else { Ok(Vec::new()) };
+    let as_source = |output| move |d: dj_audio::OutputDevice| Source { output, id: d.id, name: d.name };
+    let outputs = outputs.unwrap_or_default().into_iter().map(as_source(true));
+    outputs.chain(dj_audio::list_inputs().unwrap_or_default().into_iter().map(as_source(false))).collect()
+}
+
+fn opener(source: &Source, epoch: Instant) -> OpenSource {
+    let source = source.clone();
+    let open = move |id: &str| {
+        #[cfg(windows)]
+        if source.output {
+            return Capture::output(Some(id), epoch);
+        }
+        Capture::input(id, epoch)
+    };
+    let (id, name, output) = (source.id.clone(), source.name.clone(), source.output);
+    Arc::new(move || {
+        let capture = open(&id).or_else(|e| {
+            // Rebranchée sur une autre prise, une carte USB change d'identifiant mais pas de nom.
+            let found = sources().into_iter().find(|s| s.output == output && s.name == name && s.id != id);
+            found.map_or(Err(e), |s| open(&s.id))
+        });
+        let m = capture.map_err(|e| match e {
+            AudioError::NoDevice => "débranchée ou absente".into(),
+            e => e.to_string(),
+        })?;
+        let (sample_rate, blocks) = (m.sample_rate, m.blocks.clone());
+        Ok(dj_visual::latency::Monitor { sample_rate, blocks, keep: Box::new(m) })
+    })
 }
 
 /// Le choix gardé, si cet ordinateur le tient encore. Avec l'IA, la définition a pu changer depuis.
@@ -362,7 +483,7 @@ fn host(
         let (epoch, device) = (shared.clock.epoch(), Arc::clone(device));
         host.set_monitor(Arc::new(move || {
             let id = device.lock().unwrap_or_else(PoisonError::into_inner).clone();
-            let m = dj_audio::monitor::OutputMonitor::open(id.as_deref(), epoch).ok()?;
+            let m = Capture::output(id.as_deref(), epoch).ok()?;
             let (sample_rate, blocks) = (m.sample_rate, m.blocks.clone());
             Some(dj_visual::latency::Monitor { sample_rate, blocks, keep: Box::new(m) })
         }));
@@ -375,6 +496,21 @@ mod tests {
     use super::*;
     use dj_visual::Profile;
     use dj_visual::benchmark::Tier;
+
+    /// Écoute la vraie sortie par défaut, sans rien jouer : `cargo test -p dj-ui -- --ignored`
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "exige une carte son"]
+    fn source_is_found_again_by_name() {
+        let all = sources();
+        let known = all.iter().find(|s| s.output && opener(s, Instant::now())().is_ok());
+        let mut s = known.expect("aucune sortie écoutable").clone();
+        s.id = "wasapi:{ancienne prise}".into();
+        assert!(opener(&s, Instant::now())().is_ok(), "retrouvée par son nom");
+        s.name = "Platine absente".into();
+        let e = opener(&s, Instant::now())().err();
+        assert_eq!(e.as_deref(), Some("débranchée ou absente"));
+    }
 
     #[test]
     fn saved_visuals_return_only_if_still_smooth() {
