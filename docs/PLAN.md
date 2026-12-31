@@ -118,7 +118,8 @@ Déjà fait : processus séparé, synchro mesurée, IA locale, test de l'ordinat
 - [ ] **Mixer avec le retard du son** : vérifier à l'oreille que le casque reste en direct pendant que
       la salle est retardée. Dépend de la carte à quatre canaux de l'étape 3.
 - [x] **Son externe** : les visuels suivent une sortie Windows ou une entrée, avec tempo en direct.
-- [ ] Son externe avec la DJControl Inpulse 500 : source trouvée, tempo sur de vrais mixes, débranchement.
+- [x] Son externe avec la DJControl Inpulse 500 : les visuels suivent le son.
+- [ ] Son externe : justesse du tempo sur de vrais mixes, débranchement en marche, capture d'une entrée.
 - [ ] Autres scènes que le kaléidoscope, et choix de la scène au contrôleur.
 - [x] Correctif du plantage Intel (Vulkan exclu sous Windows, 0.1.2) confirmé sur le PC Intel : l'interface et
       les visuels s'ouvrent. Cadence non mesurée.

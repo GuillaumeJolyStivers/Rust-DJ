@@ -307,8 +307,8 @@ RTX 4060 Ti 16 Go, i9-11900, Windows 11, modèle d'essai, ONNX Runtime 1.24.4 av
 - **Non essayé** : macOS et CoreML, Snapdragon et QNN, AMD, TensorRT, CUDA, cartes de 6 à 8 Go,
   portable sur batterie. Le code existe, mais rien ne prouve qu'il marche.
 - **Intel** : les visuels s'ouvrent sur un PC, sans mesure de cadence ni de synchro.
-- **Source externe** : essayée sur une seule sortie Realtek, avec des pistes au kick régulier. Ni platine USB, ni
-  entrée, ni vraie musique variée. Un tempo hors de 85 à 170 BPM est lu au double ou à la moitié, et la
+- **Source externe** : mesurée sur une seule sortie Realtek, avec des pistes au kick régulier. Avec une DJControl
+  Inpulse 500, les visuels suivent le son, sans mesure. Aucune entrée essayée. Un tempo hors de 85 à 170 BPM est lu au double ou à la moitié, et la
   mesure (premier temps) n'est pas connue.
 - Aucun vrai modèle de style n'a été essayé : la vitesse est représentative, pas l'esthétique.
 - La latence de l'écran est estimée (1,5 balayage), pas mesurée : aucune caméra n'a filmé l'écran.
