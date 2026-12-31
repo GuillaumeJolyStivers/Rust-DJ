@@ -282,8 +282,9 @@ RTX 4060 Ti 16 Go, i9-11900, Windows 11, modèle d'essai, ONNX Runtime 1.24.4 av
 
 ## Limites
 
-- **Non essayé** : macOS et CoreML, Snapdragon et QNN, AMD, Intel, TensorRT, CUDA, cartes de 6 à 8 Go,
+- **Non essayé** : macOS et CoreML, Snapdragon et QNN, AMD, TensorRT, CUDA, cartes de 6 à 8 Go,
   portable sur batterie. Le code existe, mais rien ne prouve qu'il marche.
+- **Intel** : les visuels s'ouvrent sur un PC, sans mesure de cadence ni de synchro.
 - Aucun vrai modèle de style n'a été essayé : la vitesse est représentative, pas l'esthétique.
 - La latence de l'écran est estimée (1,5 balayage), pas mesurée : aucune caméra n'a filmé l'écran.
   Régler « Avance de l'image » à l'œil avec un projecteur.
