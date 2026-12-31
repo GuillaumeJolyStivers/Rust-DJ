@@ -88,6 +88,7 @@ macos)
 <key>CFBundleVersion</key><string>$version</string>
 <key>LSMinimumSystemVersion</key><string>${MACOSX_DEPLOYMENT_TARGET:-11.0}</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>Les visuels peuvent suivre le son d'une entrée audio.</string>
 </dict></plist>
 PLIST
     plutil -lint "$app/Contents/Info.plist"
