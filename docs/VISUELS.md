@@ -285,9 +285,9 @@ RTX 4060 Ti 16 Go, i9-11900, Windows 11, modèle d'essai, ONNX Runtime 1.24.4 av
   confondus, a duré 0,85 ms sur les 10 ms disponibles.
 - **Synchro**, son réécouté à la sortie de Windows, retard de 500 ms, IA active : heure prévue à
   +2,7 ms du son, image à +7,4 ms (médianes ; une image dure 16,7 ms). Retard nul : +4,1 et +5,1 ms.
-- **Source externe**, sortie de Windows réécoutée, IA active, sans fenêtre : kicks datés à -0,7 ms du son, image
-  à +68 ms (médianes). Tempo trouvé à moins d'un BPM près, y compris sur un son très faible joué par un
-  autre programme.
+- **Source externe**, sortie de Windows réécoutée, IA active, fenêtre ouverte : 70 images/s, kicks datés à
+  -1,3 ms du son, image à +68 ms (médianes, de +59 à +81), images d'IA en retard de 82 ms. Tempo trouvé à moins
+  d'un BPM près, y compris sur un son très faible joué par un autre programme.
 - **Pannes** : plantage et blocage provoqués pendant la lecture, en partagé et en exclusif 3 ms.
   Aucune coupure audio.
 - **Benchmark** (15 s) : tous les paliers à 60 images/s ou plus. Retards conseillés : Max 200 ms, Ultra
